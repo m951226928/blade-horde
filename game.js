@@ -1353,7 +1353,7 @@
       y,
       vx: 0,
       vy: 0,
-      r: 15,
+      r: kind === 'bomb' ? 20 : 15,
       age: 0,
       seed: Math.random() * 6,
       life: 24,
@@ -1396,7 +1396,7 @@
     shake = 34;
     flashScreen(255, 230, 150, 0.55);
     hitstop = Math.max(hitstop, 0.06);
-    addShout(p.x, p.y - 54, '天降轰炸！');
+    addShout(p.x, p.y - 54, '灭世轰炸！');
     sfx('bomb');
   }
 
@@ -1936,27 +1936,59 @@
     for (let i = 0; i < drops.length; i++) {
       const d = drops[i];
       const info = DROP_TYPES[d.kind];
-      const pulse = 1 + Math.sin(time * 6 + d.seed) * 0.08;
+      const isBomb = d.kind === 'bomb';
+      const pulse = 1 + Math.sin(time * (isBomb ? 8 : 6) + d.seed) * (isBomb ? 0.13 : 0.08);
       let alpha = 1;
       if (d.life < 4) alpha = 0.35 + 0.65 * Math.abs(Math.sin(time * 12 + d.seed));
       ctx.save();
       ctx.translate(d.x, d.y);
       ctx.globalAlpha = alpha;
+
+      if (isBomb) {
+        // 灭世轰炸：旋转金色光芒
+        ctx.save();
+        ctx.rotate(time * 1.6 + d.seed);
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 8; k++) {
+          ctx.save();
+          ctx.rotate((k / 8) * TAU);
+          ctx.fillStyle = 'rgba(255, 190, 60, 0.22)';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(46 * pulse, -7);
+          ctx.lineTo(46 * pulse, 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
       ctx.globalCompositeOperation = 'lighter';
       ctx.fillStyle = info.glow;
       ctx.beginPath();
-      ctx.arc(0, 0, 34 * pulse, 0, TAU);
+      ctx.arc(0, 0, (isBomb ? 46 : 34) * pulse, 0, TAU);
       ctx.fill();
       ctx.globalCompositeOperation = 'source-over';
+
+      const br = isBomb ? 21 : 16;
       ctx.fillStyle = '#081020';
       ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, TAU);
+      ctx.arc(0, 0, br, 0, TAU);
       ctx.fill();
       ctx.strokeStyle = info.color;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = isBomb ? 3.5 : 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 16 * pulse, 0, TAU);
+      ctx.arc(0, 0, br * pulse, 0, TAU);
       ctx.stroke();
+      if (isBomb) {
+        ctx.strokeStyle = 'rgba(255, 240, 180, 0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, br * pulse + 5, 0, TAU);
+        ctx.stroke();
+      }
+
       if (d.kind === 'shield') {
         ctx.fillStyle = info.color;
         ctx.beginPath();
@@ -1992,7 +2024,7 @@
         ctx.beginPath();
         for (let k = 0; k < 8; k++) {
           const a = (k / 8) * TAU;
-          const rr = k % 2 === 0 ? 10 : 4.5;
+          const rr = k % 2 === 0 ? 14 : 6;
           const px = Math.cos(a) * rr;
           const py = Math.sin(a) * rr;
           if (k === 0) ctx.moveTo(px, py);
@@ -2000,8 +2032,41 @@
         }
         ctx.closePath();
         ctx.fill();
+        ctx.fillStyle = '#fff6c9';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4, 0, TAU);
+        ctx.fill();
       }
       ctx.restore();
+
+      if (isBomb) {
+        // 灭世轰炸：大号金色渐变文字标签
+        const label = '灭世轰炸';
+        const bob = Math.sin(time * 5 + d.seed) * 2;
+        ctx.save();
+        ctx.translate(d.x, d.y - 46 + bob);
+        const sc = 1 + Math.sin(time * 7 + d.seed) * 0.06;
+        ctx.scale(sc, sc);
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = 'center';
+        ctx.font = '900 24px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(40, 8, 0, 0.9)';
+        ctx.strokeText(label, 0, 0);
+        const tg = ctx.createLinearGradient(0, -20, 0, 6);
+        tg.addColorStop(0, '#fff7c2');
+        tg.addColorStop(0.5, '#ffd447');
+        tg.addColorStop(1, '#ff7a1a');
+        ctx.fillStyle = tg;
+        ctx.fillText(label, 0, 0);
+        ctx.strokeStyle = 'rgba(255, 220, 120, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-36, 7);
+        ctx.lineTo(36, 7);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     ctx.globalAlpha = 1;
   }
