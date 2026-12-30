@@ -13,6 +13,7 @@
   const hpFill = $('hp-fill');
   const hpText = $('hp-text');
   const killEl = $('kill-count');
+  const stageNumEl = $('stage-num');
   const comboEl = $('combo');
   const announceEl = $('announce');
   const bossBar = $('boss-bar');
@@ -39,6 +40,24 @@
   const FRENZY_COMBO = 30;
   const BEST_KEY = 'blade_horde_best';
   const MUTE_KEY = 'blade_horde_muted';
+  const STAGE_WARMUP = 26;
+  const STAGE_NAMES = ['翠绿平原', '赤红荒原', '幽蓝冰原', '紫电裂谷', '暗影深渊', '虚空尽头'];
+  const BOSS_LIST = [
+    { name: '深渊巨兽', color: '#ff4d6d', color2: '#8a0f2a' },
+    { name: '熔岩暴君', color: '#ff8c3a', color2: '#a63a00' },
+    { name: '冰霜领主', color: '#6fd8ff', color2: '#1d6fa8' },
+    { name: '雷霆巨像', color: '#c49bff', color2: '#5b2ba8' },
+    { name: '暗影魔龙', color: '#ff5fd2', color2: '#7a1460' },
+    { name: '虚空主宰', color: '#9dff6a', color2: '#2f7a14' },
+  ];
+  const STAGE_THEMES = [
+    ['rgba(40,110,255,0.10)', 'rgba(120,60,255,0.09)'],
+    ['rgba(255,110,40,0.10)', 'rgba(255,60,80,0.08)'],
+    ['rgba(40,180,255,0.11)', 'rgba(90,120,255,0.08)'],
+    ['rgba(150,70,255,0.11)', 'rgba(255,80,200,0.08)'],
+    ['rgba(255,50,80,0.10)', 'rgba(120,20,60,0.10)'],
+    ['rgba(40,255,150,0.09)', 'rgba(40,120,255,0.09)'],
+  ];
 
   const STATE = { MENU: 0, PLAYING: 1, LEVELUP: 2, PAUSED: 3, GAMEOVER: 4 };
 
@@ -99,8 +118,11 @@
   let spawnAcc = 0;
   let waveTimer = 0;
   let eliteTimer = 0;
-  let bossTimer = 0;
-  let bossIndex = 0;
+  let stage = 1;
+  let stageTimer = 0;
+  let bossSpawned = false;
+  let giantTimer = 0;
+  let orbTimer = 0;
   let upgradeLevels = {};
   let pendingLevelUps = 0;
   let currentChoices = [];
@@ -421,11 +443,17 @@
     runner: { r: 11, hp: 20, speed: 155, dmg: 10, xp: 2, color: '#ffb14d', color2: '#c45a12', shape: 'tri' },
     brute: { r: 23, hp: 75, speed: 58, dmg: 18, xp: 4, color: '#b07bff', color2: '#5b2ba8', shape: 'hex' },
     elite: { r: 31, hp: 420, speed: 78, dmg: 24, xp: 16, color: '#ffd447', color2: '#b07a00', shape: 'diamond', elite: true },
+    giant: { r: 40, hp: 520, speed: 44, dmg: 26, xp: 14, color: '#7dffb0', color2: '#0e7a4d', shape: 'giant' },
+    orb: { r: 16, hp: 55, speed: 150, dmg: 14, xp: 3, color: '#ff2d3d', color2: '#7a0010', shape: 'orb' },
     boss: { r: 56, hp: 1150, speed: 62, dmg: 34, xp: 70, color: '#ff4d6d', color2: '#8a0f2a', shape: 'boss', boss: true },
   };
 
   function getHpScale() {
-    return 1 + time * 0.024 + Math.pow(time / 42, 1.5) * 0.22;
+    return (1 + time * 0.018 + Math.pow(time / 45, 1.5) * 0.16) * (1 + (stage - 1) * 0.2);
+  }
+
+  function stageTheme() {
+    return STAGE_NAMES[(Math.max(1, stage) - 1) % STAGE_NAMES.length];
   }
 
   function viewRadius() {
@@ -497,8 +525,11 @@
     shoutTimer = 8;
     waveTimer = 14;
     eliteTimer = 20;
-    bossTimer = 55;
-    bossIndex = 0;
+    stage = 1;
+    stageTimer = STAGE_WARMUP;
+    bossSpawned = false;
+    giantTimer = 10;
+    orbTimer = 14;
     upgradeLevels = {};
     pendingLevelUps = 0;
     currentChoices = [];
@@ -606,10 +637,10 @@
   // ==================== Spawning ====================
   function pickSpawnType() {
     const r = Math.random();
-    if (time < 12) return 'slime';
-    if (time < 28) return r < 0.7 ? 'slime' : 'runner';
-    if (time < 55) return r < 0.5 ? 'slime' : r < 0.82 ? 'runner' : 'brute';
-    return r < 0.4 ? 'slime' : r < 0.72 ? 'runner' : 'brute';
+    if (stage === 1 && time < 10) return 'slime';
+    if (stage === 1) return r < 0.68 ? 'slime' : 'runner';
+    if (stage === 2) return r < 0.46 ? 'slime' : r < 0.8 ? 'runner' : 'brute';
+    return r < 0.32 ? 'slime' : r < 0.62 ? 'runner' : 'brute';
   }
 
   function randomSpawnPos() {
@@ -638,7 +669,7 @@
     const t = ENEMY_TYPES[type];
     const hpScale = getHpScale();
     let baseHp = t.hp;
-    if (t.boss) baseHp = 1150 * Math.pow(1.7, Math.max(0, bossIndex - 1));
+    if (t.boss) baseHp = 1050 * Math.pow(1.55, Math.max(0, stage - 1));
     const e = {
       id: nextId++,
       type,
@@ -665,7 +696,12 @@
       rotSpeed: (Math.random() - 0.5) * 2,
     };
     if (e.boss) {
-      e.xp = 70;
+      const def = BOSS_LIST[(stage - 1) % BOSS_LIST.length];
+      e.bossName = def.name;
+      e.color = def.color;
+      e.color2 = def.color2;
+      e.r = 54 + Math.min(16, (stage - 1) * 2);
+      e.xp = 70 + stage * 10;
       e.chargeTimer = 2.4;
       e.chargeState = 0;
       e.chargeWind = 0;
@@ -679,7 +715,7 @@
   }
 
   function spawnWave() {
-    const count = 16 + Math.min(44, Math.floor(time / 5));
+    const count = 16 + Math.min(48, Math.floor(time / 5) + (stage - 1) * 3);
     const gapCenter = Math.random() * TAU;
     const gap = 1.5;
     const R = viewRadius() + 10;
@@ -692,8 +728,9 @@
       const y = clamp(player.y + Math.sin(a) * (R + Math.random() * 40), -WORLD + 40, WORLD - 40);
       const r = Math.random();
       let type = 'slime';
-      if (time > 45 && r > 0.82) type = 'brute';
-      else if (time > 20 && r > 0.58) type = 'runner';
+      if (stage >= 3 && r > 0.94) type = 'giant';
+      else if (stage >= 2 && r > 0.8) type = 'brute';
+      else if (r > 0.58) type = 'runner';
       spawnEnemy(type, x, y);
     }
     announce('敌潮来袭！');
@@ -701,9 +738,18 @@
     flashScreen(255, 90, 110, 0.14);
   }
 
+  function spawnOrb() {
+    const p = randomSpawnPos();
+    const e = spawnEnemy('orb', p.x, p.y, { force: true });
+    if (!e) return;
+    const a = Math.atan2(player.y - e.y, player.x - e.x) + (Math.random() - 0.5) * 1.8;
+    e.vx = Math.cos(a) * e.speed;
+    e.vy = Math.sin(a) * e.speed;
+  }
+
   function updateSpawns(dt) {
     // regular horde
-    const rate = Math.min(42, 3.2 + time * 0.26);
+    const rate = Math.min(48, 3.0 + time * 0.2 + (stage - 1) * 2.2);
     spawnAcc += rate * dt;
     let guard = 0;
     while (spawnAcc >= 1 && guard < 8) {
@@ -735,20 +781,53 @@
       }
     }
 
-    // boss
-    bossTimer -= dt;
-    if (bossTimer <= 0) {
-      if (!activeBoss || activeBoss.dead) {
-        bossTimer = 60;
-        bossIndex++;
-        const p = randomSpawnPos();
-        spawnEnemy('boss', p.x, p.y, { force: true });
-        announce('BOSS 降临 · 深渊巨兽');
-        sfx('boss');
-        shake = Math.max(shake, 14);
-        flashScreen(255, 70, 90, 0.25);
+    // giant monsters (from stage 2)
+    giantTimer -= dt;
+    if (giantTimer <= 0) {
+      if (stage >= 2) {
+        giantTimer = 17;
+        const gp = randomSpawnPos();
+        if (spawnEnemy('giant', gp.x, gp.y, { force: true })) {
+          announce('大怪来袭！');
+          sfx('elite');
+          shake = Math.max(shake, 5);
+        }
       } else {
-        bossTimer = 6;
+        giantTimer = 4;
+      }
+    }
+
+    // red bouncing orbs
+    orbTimer -= dt;
+    if (orbTimer <= 0) {
+      let orbCount = 0;
+      for (let i = 0; i < enemies.length; i++) {
+        if (enemies[i].type === 'orb' && !enemies[i].dead) orbCount++;
+      }
+      const maxOrbs = Math.min(9, 2 + stage);
+      if (orbCount < maxOrbs) {
+        orbTimer = Math.max(3.5, 8.5 - stage * 0.6);
+        const n = stage >= 4 ? 2 : 1;
+        for (let k = 0; k < n; k++) spawnOrb();
+      } else {
+        orbTimer = 2;
+      }
+    }
+
+    // stage progression: warmup, then the stage boss shows up
+    if (!activeBoss || activeBoss.dead) {
+      if (!bossSpawned) {
+        stageTimer -= dt;
+        if (stageTimer <= 0) {
+          bossSpawned = true;
+          const def = BOSS_LIST[(stage - 1) % BOSS_LIST.length];
+          const bp = randomSpawnPos();
+          spawnEnemy('boss', bp.x, bp.y, { force: true });
+          announce('第 ' + stage + ' 关 BOSS 降临 · ' + def.name);
+          sfx('boss');
+          shake = Math.max(shake, 14);
+          flashScreen(255, 70, 90, 0.25);
+        }
       }
     }
   }
@@ -776,7 +855,7 @@
     e.flash = 0.08;
     if (knock) {
       const d = Math.hypot(nx, ny) || 1;
-      const k = e.boss ? knock * 0.1 : e.elite ? knock * 0.3 : knock;
+      const k = e.boss ? knock * 0.1 : e.elite || e.type === 'giant' ? knock * 0.25 : knock;
       e.kx += (nx / d) * k;
       e.ky += (ny / d) * k;
     }
@@ -797,18 +876,19 @@
       return;
     }
     if (gems.length >= MAX_GEMS) return;
-    const count = e.elite ? 4 : 1;
+    const multi = e.elite || e.type === 'giant';
+    const count = multi ? 4 : 1;
     const val = Math.max(1, Math.round(e.xp / count));
     for (let i = 0; i < count; i++) {
       const a = Math.random() * TAU;
-      const sp = e.elite ? 100 + Math.random() * 80 : 0;
+      const sp = multi ? 100 + Math.random() * 80 : 0;
       gems.push({
         x: e.x + (Math.random() - 0.5) * 8,
         y: e.y + (Math.random() - 0.5) * 8,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
         value: val,
-        r: e.elite ? 6 : 4.5,
+        r: multi ? 6 : 4.5,
         age: 0,
         seed: Math.random() * 6,
         pulling: false,
@@ -822,9 +902,20 @@
     slowmo = 0.8;
     shake = 30;
     flashScreen(255, 220, 120, 0.5);
-    announce('BOSS 讨伐成功！');
     sfx('nova');
     addNova(e.x, e.y, 360, e.maxHp * 0.5 + 400, '#ffd447');
+
+    const cleared = stage;
+    const heal = Math.ceil(player.stats.maxHp * 0.25);
+    player.hp = Math.min(player.stats.maxHp, player.hp + heal);
+    score += 200 * cleared;
+    addText(player.x, player.y - 34, '+' + heal, true);
+
+    stage++;
+    stageTimer = STAGE_WARMUP;
+    bossSpawned = false;
+    announce('第 ' + cleared + ' 关通过！进入第 ' + stage + ' 关 · ' + stageTheme());
+    sfx('cheer');
   }
 
   function killEnemy(e) {
@@ -857,6 +948,14 @@
       sfx('nova');
     }
 
+    if (e.type === 'giant') {
+      shake = Math.max(shake, 9);
+      hitstop = Math.max(hitstop, 0.03);
+      flashScreen(125, 255, 180, 0.16);
+      addShout(player.x, player.y - 54, '大怪击破！');
+      sfx('nova');
+    }
+
     if (e.boss) {
       bossKill(e);
     }
@@ -871,7 +970,7 @@
       if (combo >= 20) sfx('cheer');
       else sfx('streak');
       if (combo >= 20) addShout(player.x, player.y - 54, '大宝不行？连杀 ' + combo + '！');
-    } else if (!e.boss && !e.elite) {
+    } else if (!e.boss && !e.elite && e.type !== 'giant') {
       sfx('kill');
     }
   }
@@ -1054,7 +1153,15 @@
       const d = Math.hypot(dx, dy) || 1;
 
       let moved = false;
-      if (e.boss) {
+      if (e.type === 'orb') {
+        moved = true;
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        if (e.x < -WORLD + e.r) { e.x = -WORLD + e.r; e.vx = Math.abs(e.vx); }
+        else if (e.x > WORLD - e.r) { e.x = WORLD - e.r; e.vx = -Math.abs(e.vx); }
+        if (e.y < -WORLD + e.r) { e.y = -WORLD + e.r; e.vy = Math.abs(e.vy); }
+        else if (e.y > WORLD - e.r) { e.y = WORLD - e.r; e.vy = -Math.abs(e.vy); }
+      } else if (e.boss) {
         e.speed = e.baseSpeed * (e.hp / e.maxHp < 0.35 ? 1.35 : 1);
         moved = updateBossMove(e, dx, dy, d, dt);
       }
@@ -1064,7 +1171,14 @@
       }
 
       if (d < e.r + p.r && e.touchCd <= 0) {
-        if (hitPlayer(e.dmg)) e.touchCd = 0.65;
+        if (hitPlayer(e.dmg)) {
+          e.touchCd = 0.65;
+          if (e.type === 'orb') {
+            const sp = Math.max(e.speed, Math.hypot(e.vx, e.vy));
+            e.vx = (-dx / d) * sp;
+            e.vy = (-dy / d) * sp;
+          }
+        }
       }
     }
   }
@@ -1357,10 +1471,11 @@
     hpText.textContent = Math.max(0, Math.ceil(player.hp)) + ' / ' + st.maxHp;
     killEl.textContent = String(kills);
     timerEl.textContent = formatTime(time);
+    stageNumEl.textContent = String(stage);
 
     if (activeBoss && !activeBoss.dead) {
       bossBar.classList.remove('hidden');
-      bossName.textContent = '深渊巨兽 · 第 ' + bossIndex + ' 阶';
+      bossName.textContent = activeBoss.bossName + ' · 第 ' + stage + ' 关';
       bossHpText.textContent = Math.max(0, Math.ceil(activeBoss.hp)) + ' / ' + Math.ceil(activeBoss.maxHp);
       bossHpFill.style.width = Math.max(0, (activeBoss.hp / activeBoss.maxHp) * 100) + '%';
     } else {
@@ -1388,7 +1503,7 @@
     gameoverScreen.classList.add('hidden');
     hud.classList.remove('hidden');
     updateHud();
-    announce('大宝不行？用飞刃说话！');
+    announce('第 1 关 · ' + stageTheme() + ' 开启！大宝不行？用飞刃说话！');
     addShout(player.x, player.y - 54, '大宝不行？');
     sfx('shout');
   }
@@ -1458,9 +1573,10 @@
   // ==================== Rendering ====================
   function drawAmbient(t) {
     ctx.globalCompositeOperation = 'lighter';
+    const theme = STAGE_THEMES[(Math.max(1, stage) - 1) % STAGE_THEMES.length];
     const blobs = [
-      { x: W * (0.25 + 0.06 * Math.sin(t * 0.11)), y: H * (0.3 + 0.06 * Math.cos(t * 0.09)), r: Math.max(W, H) * 0.42, c: 'rgba(40,110,255,0.10)' },
-      { x: W * (0.78 + 0.05 * Math.cos(t * 0.13)), y: H * (0.68 + 0.05 * Math.sin(t * 0.12)), r: Math.max(W, H) * 0.38, c: 'rgba(120,60,255,0.09)' },
+      { x: W * (0.25 + 0.06 * Math.sin(t * 0.11)), y: H * (0.3 + 0.06 * Math.cos(t * 0.09)), r: Math.max(W, H) * 0.42, c: theme[0] },
+      { x: W * (0.78 + 0.05 * Math.cos(t * 0.13)), y: H * (0.68 + 0.05 * Math.sin(t * 0.12)), r: Math.max(W, H) * 0.38, c: theme[1] },
     ];
     for (let i = 0; i < blobs.length; i++) {
       const b = blobs[i];
@@ -1641,6 +1757,50 @@
         ctx.lineTo(-e.r * 0.7, 0);
         ctx.closePath();
         ctx.fill();
+      } else if (e.shape === 'giant') {
+        ctx.rotate(Math.sin(time * 1.4 + e.rot) * 0.12);
+        ctx.fillStyle = col2;
+        polygonPath(8, e.r, 0);
+        ctx.fill();
+        ctx.fillStyle = col;
+        polygonPath(8, e.r * 0.8, 0);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(6,14,24,0.8)';
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 0.32, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = flashing ? '#ffffff' : '#eafff4';
+        ctx.beginPath();
+        ctx.arc(-e.r * 0.26, -e.r * 0.16, e.r * 0.11, 0, TAU);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(e.r * 0.26, -e.r * 0.16, e.r * 0.11, 0, TAU);
+        ctx.fill();
+      } else if (e.shape === 'orb') {
+        const pulse = 1 + Math.sin(time * 8 + e.rot) * 0.08;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = 'rgba(255,40,60,0.26)';
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * 2.1 * pulse, 0, TAU);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+        const og = ctx.createRadialGradient(-e.r * 0.3, -e.r * 0.35, e.r * 0.1, 0, 0, e.r);
+        og.addColorStop(0, flashing ? '#ffffff' : '#ffb3b8');
+        og.addColorStop(0.45, flashing ? '#ffffff' : '#ff3346');
+        og.addColorStop(1, flashing ? '#ffffff' : '#8a0012');
+        ctx.fillStyle = og;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * pulse, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,120,130,0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.r * pulse + 2, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.beginPath();
+        ctx.arc(-e.r * 0.32, -e.r * 0.38, e.r * 0.2, 0, TAU);
+        ctx.fill();
       } else if (e.shape === 'boss') {
         if (e.chargeState === 1) {
           ctx.strokeStyle = 'rgba(255, 80, 110, 0.85)';
@@ -1682,12 +1842,12 @@
       }
       ctx.restore();
 
-      if (e.elite && e.hp < e.maxHp) {
+      if ((e.elite || e.type === 'giant') && e.hp < e.maxHp) {
         ctx.save();
         ctx.translate(e.x, e.y - e.r - 14);
         ctx.fillStyle = 'rgba(0,0,0,0.55)';
         ctx.fillRect(-e.r, -3, e.r * 2, 6);
-        ctx.fillStyle = '#ffd447';
+        ctx.fillStyle = e.type === 'giant' ? '#7dffb0' : '#ffd447';
         ctx.fillRect(-e.r, -3, e.r * 2 * Math.max(0, e.hp / e.maxHp), 6);
         ctx.restore();
       }
