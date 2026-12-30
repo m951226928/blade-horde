@@ -479,6 +479,18 @@ canvas {
   box-shadow: 0 10px 30px rgba(60, 170, 255, 0.35);
 }
 
+.card.variant {
+  border-color: rgba(255, 212, 71, 0.55);
+  background: linear-gradient(170deg, rgba(64, 52, 18, 0.9), rgba(28, 22, 10, 0.95));
+}
+
+.card.variant:hover {
+  border-color: #ffd447;
+  box-shadow: 0 10px 30px rgba(255, 190, 60, 0.35);
+}
+
+.card.variant .card-name { color: #ffd447; }
+
 .card-key {
   position: absolute;
   top: 10px;

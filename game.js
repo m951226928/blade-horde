@@ -133,8 +133,7 @@
   let giantTimer = 0;
   let orbTimer = 0;
   let bossDropTimer = 8;
-  let fireZones = [];
-  let freezeMarks = [];
+  let hazards = [];
   let difficulty = 'normal';
   let upgradeLevels = {};
   let pendingLevelUps = 0;
@@ -440,8 +439,8 @@
     flashScreen(255, 215, 120, 0.1);
   }
 
-  function addNova(x, y, maxR, dmg, color) {
-    novas.push({ x, y, r: 8, maxR, dmg, age: 0, dur: 0.38, hit: new Set(), color });
+  function addNova(x, y, maxR, dmg, color, freeze) {
+    novas.push({ x, y, r: 8, maxR, dmg, age: 0, dur: 0.38, hit: new Set(), color, freeze: !!freeze });
   }
 
   function addLightning(x1, y1, x2, y2) {
@@ -468,23 +467,154 @@
 
   // ==================== Upgrades ====================
   const UPGRADES = [
-    { id: 'dmg', name: '飞刃精通', desc: '飞刃伤害 +25%', max: 8, apply(st) { st.damage *= 1.25; } },
-    { id: 'rate', name: '疾速连射', desc: '攻击速度 +20%', max: 8, apply(st) { st.fireRate *= 1.2; } },
-    { id: 'multi', name: '多重飞刃', desc: '每次射出的飞刃 +1', max: 6, apply(st) { st.projectiles += 1; } },
-    { id: 'pierce', name: '贯穿之刃', desc: '飞刃穿透 +1', max: 4, apply(st) { st.pierce += 1; } },
-    { id: 'orbit', name: '环刃护体', desc: '环绕飞刃 +1，旋转伤害提升', max: 5, apply(st) { st.orbit += 1; st.orbitDamage *= 1.15; } },
-    { id: 'lightning', name: '雷霆链', desc: '定时释放连锁闪电', max: 4, apply(st) { st.lightning += 1; } },
-    { id: 'explode', name: '爆裂收割', desc: '击杀敌人有概率引发爆炸', max: 5, apply(st) { st.explode += 1; } },
-    { id: 'magnet', name: '磁力吸取', desc: '经验拾取范围 +45%', max: 5, apply(st) { st.pickupRadius *= 1.45; } },
-    { id: 'speed', name: '迅捷步伐', desc: '移动速度 +12%', max: 5, apply(st) { st.speed *= 1.12; } },
-    { id: 'hp', name: '生命强化', desc: '生命上限 +25 并回复 25', max: 5, apply(st, p) { st.maxHp += 25; p.hp = Math.min(st.maxHp, p.hp + 25); } },
-    { id: 'lifesteal', name: '嗜血', desc: '每次击杀回复 1 点生命', max: 4, apply(st) { st.lifesteal += 1; } },
-    { id: 'crit', name: '致命一击', desc: '暴击率 +8%，暴击伤害 +15%', max: 5, apply(st) { st.crit += 0.08; st.critMult += 0.15; } },
-    { id: 'giant', name: '巨型飞刃', desc: '飞刃体积 +22%，伤害 +10%', max: 4, apply(st) { st.projSize *= 1.22; st.damage *= 1.1; } },
-    { id: 'xp', name: '经验增幅', desc: '经验获取 +30%', max: 4, apply(st) { st.xpGain += 0.3; } },
-    { id: 'regen', name: '愈合', desc: '每秒回复 1 点生命', max: 4, apply(st) { st.regen += 1; } },
-    { id: 'frost', name: '寒霜领域', desc: '周身寒气使范围内敌人减速（每级 +16% 减速）', max: 5, apply(st) { st.frost += 1; } },
+    { id: 'dmg', name: '飞刃精通', desc: '飞刃伤害 +25%', max: 8, kind: 'stat', tags: ['blade', 'projectile'], apply(st) { st.damage *= 1.25; } },
+    { id: 'rate', name: '疾速连射', desc: '攻击速度 +20%', max: 8, kind: 'stat', tags: ['blade', 'speed'], apply(st) { st.fireRate *= 1.2; } },
+    { id: 'multi', name: '多重飞刃', desc: '每次射出的飞刃 +1', max: 6, kind: 'stat', tags: ['blade', 'projectile'], apply(st) { st.projectiles += 1; } },
+    { id: 'pierce', name: '贯穿之刃', desc: '飞刃穿透 +1', max: 4, kind: 'stat', tags: ['blade', 'projectile', 'pierce'], apply(st) { st.pierce += 1; } },
+    { id: 'orbit', name: '环刃护体', desc: '环绕飞刃 +1，旋转伤害提升', max: 5, kind: 'skill', tags: ['blade', 'aoe', 'orbit'], apply(st) { st.orbit += 1; st.orbitDamage *= 1.15; } },
+    { id: 'lightning', name: '雷霆链', desc: '定时释放连锁闪电', max: 4, kind: 'skill', tags: ['lightning', 'chain'], apply(st) { st.lightning += 1; } },
+    { id: 'explode', name: '爆裂收割', desc: '击杀敌人有概率引发爆炸', max: 5, kind: 'trigger', tags: ['fire', 'aoe', 'onKill'], apply(st) { st.explode += 1; } },
+    { id: 'magnet', name: '磁力吸取', desc: '经验拾取范围 +45%', max: 5, kind: 'stat', tags: ['pickup', 'range'], apply(st) { st.pickupRadius *= 1.45; } },
+    { id: 'speed', name: '迅捷步伐', desc: '移动速度 +12%', max: 5, kind: 'stat', tags: ['move', 'speed'], apply(st) { st.speed *= 1.12; } },
+    { id: 'hp', name: '生命强化', desc: '生命上限 +25 并回复 25', max: 5, kind: 'stat', tags: ['hp', 'survive'], apply(st, p) { st.maxHp += 25; p.hp = Math.min(st.maxHp, p.hp + 25); } },
+    { id: 'lifesteal', name: '嗜血', desc: '每次击杀回复 1 点生命', max: 4, kind: 'stat', tags: ['heal', 'onKill'], apply(st) { st.lifesteal += 1; } },
+    { id: 'crit', name: '致命一击', desc: '暴击率 +8%，暴击伤害 +15%', max: 5, kind: 'stat', tags: ['crit', 'blade'], apply(st) { st.crit += 0.08; st.critMult += 0.15; } },
+    { id: 'giant', name: '巨型飞刃', desc: '飞刃体积 +22%，伤害 +10%', max: 4, kind: 'stat', tags: ['blade', 'projectile', 'size'], apply(st) { st.projSize *= 1.22; st.damage *= 1.1; } },
+    { id: 'xp', name: '经验增幅', desc: '经验获取 +30%', max: 4, kind: 'stat', tags: ['xp', 'growth'], apply(st) { st.xpGain += 0.3; } },
+    { id: 'regen', name: '愈合', desc: '每秒回复 1 点生命', max: 4, kind: 'stat', tags: ['heal', 'survive'], apply(st) { st.regen += 1; } },
+    { id: 'frost', name: '寒霜领域', desc: '周身寒气使范围内敌人减速（每级 +16% 减速）', max: 5, kind: 'skill', tags: ['ice', 'aoe', 'field'], apply(st) { st.frost += 1; } },
   ];
+
+  // ==================== Variants ====================
+  const VARIANTS = [
+    {
+      id: 'orbit_ring',
+      name: '环刃',
+      baseSkill: 'orbit',
+      tags: ['blade', 'aoe', 'orbit'],
+      desc: '飞刃改为环绕自身旋转，单次伤害降低但命中范围内全部敌人',
+      rules: { projectileMode: 'orbit', hitAllInRadius: true, damageMul: 0.7 },
+      unlock: { upgradeId: 'orbit', minLevel: 2 },
+    },
+    {
+      id: 'lightning_frost',
+      name: '冰雷链',
+      baseSkill: 'lightning',
+      tags: ['lightning', 'ice', 'chain'],
+      desc: '雷霆链命中时冻结目标，对冻结目标伤害翻倍',
+      rules: { chainFreeze: true, bonusVsFrozen: 2.0 },
+      unlock: { upgradeId: 'lightning', minLevel: 2, requires: ['frost'] },
+    },
+    {
+      id: 'explode_frost',
+      name: '冰爆',
+      baseSkill: 'explode',
+      tags: ['ice', 'aoe', 'onKill'],
+      desc: '击杀爆炸改为冻结周围敌人，伤害减半',
+      rules: { explodeElement: 'ice', explodeFreeze: true, damageMul: 0.5 },
+      unlock: { upgradeId: 'explode', minLevel: 2, requires: ['frost'] },
+    },
+  ];
+
+  function mergeTags(target, source) {
+    if (!target || !source) return target;
+    for (let i = 0; i < source.length; i++) {
+      if (target.indexOf(source[i]) === -1) target.push(source[i]);
+    }
+    return target;
+  }
+
+  function hasVariant(playerRef, variantId) {
+    return !!(playerRef && playerRef.stats && playerRef.stats.activeVariants && playerRef.stats.activeVariants.indexOf(variantId) !== -1);
+  }
+
+  function activateVariant(playerRef, variantId) {
+    const v = VARIANTS.find((x) => x.id === variantId);
+    if (!v || !playerRef) return false;
+    const st = playerRef.stats;
+    st.activeVariants = st.activeVariants.filter((id) => {
+      if (id === variantId) return true;
+      const other = VARIANTS.find((x) => x.id === id);
+      return !other || other.baseSkill !== v.baseSkill;
+    });
+    if (st.activeVariants.indexOf(variantId) === -1) st.activeVariants.push(variantId);
+    mergeTags(st.tags, v.tags);
+    return true;
+  }
+
+  function canUnlockVariant(playerRef, v) {
+    if (!playerRef || !v || !v.unlock) return false;
+    if (hasVariant(playerRef, v.id)) return false;
+    const lv = upgradeLevels[v.unlock.upgradeId] || 0;
+    if (lv < (v.unlock.minLevel || 1)) return false;
+    const reqs = v.unlock.requires || [];
+    for (let i = 0; i < reqs.length; i++) {
+      if ((upgradeLevels[reqs[i]] || 0) < 1) return false;
+    }
+    return true;
+  }
+
+  // ==================== Trigger event bus ====================
+  const Triggers = {
+    onHit: [],
+    onKill: [],
+    onCrit: [],
+    onFreeze: [],
+    onDamageTaken: [],
+    onShieldGain: [],
+    onSummon: [],
+    onMagnet: [],
+    onBomb: [],
+  };
+
+  function on(event, fn) {
+    if (!Triggers[event]) Triggers[event] = [];
+    Triggers[event].push(fn);
+  }
+
+  function fireTrigger(event, ctx) {
+    const list = Triggers[event] || [];
+    for (let i = 0; i < list.length; i++) list[i](ctx);
+  }
+
+  function calcDamage(base, attacker, target, tags) {
+    let dmg = base;
+    const st = attacker && attacker.stats ? attacker.stats : null;
+    if (!st) return dmg;
+    const tagList = tags || [];
+    for (let i = 0; i < st.conditionalBonus.length; i++) {
+      const cb = st.conditionalBonus[i];
+      if (!cb) continue;
+      let ok = false;
+      if (cb.when === 'targetFrozen') ok = !!(target && target.frozen > 0);
+      else if (cb.when === 'targetBoss') ok = !!(target && target.boss);
+      else ok = tagList.indexOf(cb.when) !== -1;
+      if (ok) dmg *= cb.dmgMul || 1;
+    }
+    if (st.activeVariants.length) {
+      for (let i = 0; i < st.activeVariants.length; i++) {
+        const vid = st.activeVariants[i];
+        const v = VARIANTS.find((x) => x.id === vid);
+        if (!v || !v.rules) continue;
+        const r = v.rules;
+        if (vid === 'lightning_frost') {
+          if (tagList.indexOf('lightning') !== -1 && target && target.frozen > 0) dmg *= r.bonusVsFrozen || 2.0;
+        } else if (vid === 'orbit_ring') {
+          if (tagList.indexOf('orbit') !== -1) dmg *= r.damageMul || 1;
+        } else if (vid === 'explode_frost') {
+          if (tagList.indexOf('explode') !== -1) dmg *= r.damageMul || 1;
+        }
+      }
+    }
+    return dmg;
+  }
+
+  function applyFrozen(e, dur, source) {
+    if (!e || e.dead) return;
+    const t = e.boss ? Math.min(dur, 0.8) : dur;
+    e.frozen = Math.max(e.frozen || 0, t);
+    fireTrigger('onFreeze', { enemy: e, player: player, source: source || 'freeze' });
+  }
 
   // ==================== Enemy types ====================
   const ENEMY_TYPES = {
@@ -548,6 +678,9 @@
         xpGain: 1,
         regen: 0,
         frost: 0,
+        tags: [],
+        conditionalBonus: [],
+        activeVariants: [],
       },
     };
   }
@@ -585,8 +718,7 @@
     giantTimer = 10;
     orbTimer = 14;
     bossDropTimer = 8;
-    fireZones = [];
-    freezeMarks = [];
+    hazards = [];
     upgradeLevels = {};
     pendingLevelUps = 0;
     currentChoices = [];
@@ -747,6 +879,7 @@
       elite: !!t.elite,
       boss: !!t.boss,
       flash: 0,
+      frozen: 0,
       touchCd: 0,
       orbitCd: 0,
       kx: 0,
@@ -922,6 +1055,7 @@
     const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.normal;
     dmg = Math.max(1, Math.round(dmg * diff.dmgMul));
     p.hp -= dmg;
+    fireTrigger('onDamageTaken', { player: p, damage: dmg, hp: p.hp });
     p.invuln = 0.55;
     p.hurtFlash = 0.3;
     shake = Math.max(shake, 12);
@@ -942,10 +1076,13 @@
     return true;
   }
 
-  function hitEnemy(e, dmg, nx, ny, crit, knock) {
+  function hitEnemy(e, dmg, nx, ny, crit, knock, hitTags) {
     if (e.dead) return;
     e.hp -= dmg;
     e.flash = 0.08;
+    const trigTags = hitTags || (player && player.stats ? player.stats.tags : []);
+    fireTrigger('onHit', { enemy: e, player: player, damage: dmg, tags: trigTags });
+    if (crit) fireTrigger('onCrit', { enemy: e, player: player, damage: dmg, tags: trigTags });
     if (e.boss && e.dropsAt && e.dropsAt.length && e.hp > 0 && e.hp / e.maxHp <= e.dropsAt[0]) {
       e.dropsAt.shift();
       spawnDropNearPlayer(pickBossDropKind());
@@ -1020,6 +1157,7 @@
   function killEnemy(e) {
     if (e.dead) return;
     e.dead = true;
+    fireTrigger('onKill', { enemy: e, player: player });
     kills++;
     combo++;
     comboTimer = 2.2;
@@ -1048,7 +1186,10 @@
     }
 
     if (!e.boss && st.explode > 0 && Math.random() < 0.14 * st.explode) {
-      addNova(e.x, e.y, 70 + 18 * st.explode, st.damage * (0.5 + 0.3 * st.explode), '#ffd166');
+      const exTags = ['explode', 'fire', 'aoe', 'onKill'];
+      const iceBoom = hasVariant(player, 'explode_frost');
+      const exDmg = calcDamage(st.damage * (0.5 + 0.3 * st.explode), player, e, exTags);
+      addNova(e.x, e.y, 70 + 18 * st.explode, exDmg, iceBoom ? '#8fe6ff' : '#ffd166', iceBoom);
       sfx('nova');
     }
 
@@ -1160,7 +1301,8 @@
     for (let i = 0; i < n; i++) {
       const a = base + (i - (n - 1) / 2) * spread;
       const crit = Math.random() < st.crit;
-      const dmg = st.damage * dmgMul * (crit ? st.critMult : 1);
+      const bTags = ['blade', 'projectile'];
+      const dmg = calcDamage(st.damage * dmgMul * (crit ? st.critMult : 1), p, best, bTags);
       bullets.push({
         x: p.x + Math.cos(a) * 16,
         y: p.y + Math.sin(a) * 16,
@@ -1169,6 +1311,7 @@
         r: 8 * st.projSize,
         dmg,
         crit,
+        tags: bTags,
         pierce: st.pierce,
         life: 1.3,
         angle: a,
@@ -1197,7 +1340,9 @@
         if (dx * dx + dy * dy <= rr * rr) {
           e.orbitCd = 0.32;
           const crit = Math.random() < st.crit;
-          hitEnemy(e, st.orbitDamage * (crit ? st.critMult : 1), dx, dy, crit, 220);
+          const oTags = ['blade', 'aoe', 'orbit'];
+          const odmg = calcDamage(st.orbitDamage * (crit ? st.critMult : 1), p, e, oTags);
+          hitEnemy(e, odmg, dx, dy, crit, 220, oTags);
         }
       }
     }
@@ -1229,13 +1374,18 @@
     if (!cands.length) return;
     cands.sort((a, b) => a.d2 - b.d2);
     const n = Math.min(cands.length, 2 + st.lightning);
-    const dmg = 20 * st.lightning + st.damage * 0.4;
+    const baseDmg = 20 * st.lightning + st.damage * 0.4;
+    const lTags = ['lightning', 'chain'];
     let px = p.x;
     let py = p.y;
     for (let i = 0; i < n; i++) {
       const e = cands[i].e;
       addLightning(px, py, e.x, e.y);
-      hitEnemy(e, dmg * (0.9 + Math.random() * 0.2), e.x - px, e.y - py, false, 60);
+      const dmg = calcDamage(baseDmg * (0.9 + Math.random() * 0.2), p, e, lTags);
+      hitEnemy(e, dmg, e.x - px, e.y - py, false, 60, lTags);
+      if (hasVariant(p, 'lightning_frost') && !e.dead) {
+        applyFrozen(e, 1.2, 'lightning_frost');
+      }
       px = e.x;
       py = e.y;
     }
@@ -1249,6 +1399,7 @@
       const e = enemies[i];
       if (e.dead) continue;
       if (e.flash > 0) e.flash -= dt;
+      if (e.frozen > 0) e.frozen -= dt;
       if (e.touchCd > 0) e.touchCd -= dt;
       if (e.orbitCd > 0) e.orbitCd -= dt;
       if (e.kx !== 0 || e.ky !== 0) {
@@ -1268,7 +1419,9 @@
 
       let slowMul = 1;
       const stp = p.stats;
-      if (stp.frost > 0 && !e.boss) {
+      if (e.frozen > 0) {
+        slowMul = 0;
+      } else if (stp.frost > 0 && !e.boss) {
         const fr = 150 + stp.frost * 30;
         if (d < fr) slowMul = Math.max(0.35, 1 - 0.16 * stp.frost);
       }
@@ -1351,7 +1504,7 @@
         const rr = e.r + b.r;
         if (dx * dx + dy * dy <= rr * rr) {
           b.hit.add(e.id);
-          hitEnemy(e, b.dmg, dx, dy, b.crit, 200);
+          hitEnemy(e, b.dmg, dx, dy, b.crit, 200, b.tags);
           b.pierce--;
           if (b.pierce < 0) {
             bullets.splice(i, 1);
@@ -1379,6 +1532,64 @@
     }
   }
 
+  const HAZARDS = {
+    burn: {
+      color: '#ff7a1a',
+      windup: 0.8,
+      tick: 0.55,
+      tags: ['fire', 'burn', 'field'],
+      onTick(zone, p) {
+        const dx = p.x - zone.x;
+        const dy = p.y - zone.y;
+        if (dx * dx + dy * dy < zone.r * zone.r) {
+          let dmg = zone.dmg;
+          if (p && p.stats && p.stats.tags && p.stats.tags.indexOf('ice') !== -1) {
+            dmg *= 0.5;
+          }
+          hitPlayer(dmg);
+        }
+      },
+    },
+    freeze: {
+      color: '#7fe0ff',
+      windup: 0.85,
+      tick: 0.85,
+      tags: ['ice', 'freeze', 'field'],
+      onTick(zone, p) {
+        const dx = p.x - zone.x;
+        const dy = p.y - zone.y;
+        if (dx * dx + dy * dy <= zone.r * zone.r) {
+          p.freezeTime = zone.duration || FREEZE_TIME;
+          addShout(p.x, p.y - 54, '冻结 ' + (zone.duration || FREEZE_TIME).toFixed(1) + ' 秒！');
+          sfx('freeze');
+          flashScreen(140, 220, 255, 0.25);
+          fireTrigger('onFreeze', { enemy: null, player: p, source: 'hazard_freeze' });
+        }
+      },
+    },
+  };
+
+  function spawnHazard(type, x, y, radius, duration) {
+    const def = HAZARDS[type] || HAZARDS.burn;
+    const h = {
+      type,
+      x,
+      y,
+      r: radius,
+      t: 0,
+      windup: def.windup || 0.8,
+      duration: duration,
+      life: type === 'freeze' ? 0 : duration,
+      tick: def.tick,
+      dmg: 0,
+      seed: Math.random() * 6,
+      done: false,
+      tags: def.tags,
+    };
+    hazards.push(h);
+    return h;
+  }
+
   function castBurn() {
     const p = player;
     addShout(p.x, p.y - 54, '熔岩喷发！');
@@ -1394,30 +1605,14 @@
       });
     }
     for (let i = 0; i < spots.length; i++) {
-      fireZones.push({
-        x: spots[i].x,
-        y: spots[i].y,
-        r: 72,
-        t: 0,
-        windup: 0.8,
-        life: 4.2,
-        tick: 0.3,
-        dmg: 7 + stage * 1.5,
-        seed: Math.random() * 6,
-      });
+      const h = spawnHazard('burn', spots[i].x, spots[i].y, 72, 4.2);
+      h.dmg = 7 + stage * 1.5;
     }
   }
 
   function castFreeze() {
     const p = player;
-    freezeMarks.push({
-      x: p.x,
-      y: p.y,
-      r: 82,
-      t: 0,
-      windup: 0.85,
-      done: false,
-    });
+    spawnHazard('freeze', p.x, p.y, 82, FREEZE_TIME);
     addShout(p.x, p.y - 54, '冰霜冻结！');
     sfx('freeze');
   }
@@ -1445,37 +1640,26 @@
 
   function updateHazards(dt) {
     const p = player;
-    for (let i = fireZones.length - 1; i >= 0; i--) {
-      const z = fireZones[i];
-      z.t += dt;
-      if (z.t < z.windup) continue;
-      z.life -= dt;
-      z.tick -= dt;
-      if (z.tick <= 0) {
-        z.tick = 0.55;
-        const dx = p.x - z.x;
-        const dy = p.y - z.y;
-        if (dx * dx + dy * dy < z.r * z.r) {
-          hitPlayer(z.dmg);
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i];
+      const def = HAZARDS[h.type] || HAZARDS.burn;
+      h.t += dt;
+      if (h.type === 'freeze') {
+        if (!h.done && h.t >= h.windup) {
+          h.done = true;
+          def.onTick(h, p);
         }
+        if (h.t >= h.windup + 0.35) hazards.splice(i, 1);
+        continue;
       }
-      if (z.life <= 0) fireZones.splice(i, 1);
-    }
-    for (let i = freezeMarks.length - 1; i >= 0; i--) {
-      const m = freezeMarks[i];
-      m.t += dt;
-      if (!m.done && m.t >= m.windup) {
-        m.done = true;
-        const dx = p.x - m.x;
-        const dy = p.y - m.y;
-        if (dx * dx + dy * dy <= m.r * m.r) {
-          p.freezeTime = FREEZE_TIME;
-          addShout(p.x, p.y - 54, '冻结 ' + FREEZE_TIME.toFixed(1) + ' 秒！');
-          sfx('freeze');
-          flashScreen(140, 220, 255, 0.25);
-        }
+      if (h.t < h.windup) continue;
+      h.life -= dt;
+      h.tick -= dt;
+      if (h.tick <= 0) {
+        h.tick = def.tick;
+        def.onTick(h, p);
       }
-      if (m.t >= m.windup + 0.35) freezeMarks.splice(i, 1);
+      if (h.life <= 0) hazards.splice(i, 1);
     }
   }
 
@@ -1560,11 +1744,13 @@
       addShout(p.x, p.y - 50, '护盾开启！');
       flashScreen(90, 220, 255, 0.2);
       sfx('shield');
+      fireTrigger('onShieldGain', { player: p });
     } else if (kind === 'turret') {
       spawnTurret(x, y);
       addShout(p.x, p.y - 50, '炮台就位！');
       flashScreen(255, 170, 60, 0.18);
       sfx('turret');
+      fireTrigger('onSummon', { type: 'turret', player: p });
     } else if (kind === 'heal') {
       const heal = Math.ceil(p.stats.maxHp * 0.35);
       p.hp = Math.min(p.stats.maxHp, p.hp + heal);
@@ -1577,8 +1763,10 @@
       addShout(p.x, p.y - 50, '磁力全收！');
       flashScreen(200, 130, 255, 0.18);
       sfx('warp');
+      fireTrigger('onMagnet', { player: p });
     } else if (kind === 'bomb') {
       explodeBomb();
+      fireTrigger('onBomb', { player: p });
     }
     updateHud();
   }
@@ -1704,6 +1892,7 @@
           if (dx * dx + dy * dy <= rr * rr) {
             n.hit.add(e.id);
             hitEnemy(e, n.dmg, dx, dy, false, 140);
+            if (n.freeze && !e.dead) applyFrozen(e, 1.4, 'explode_frost');
           }
         }
       }
@@ -1761,11 +1950,35 @@
   function rollUpgrades() {
     const pool = UPGRADES.filter((u) => (upgradeLevels[u.id] || 0) < u.max);
     const picked = [];
-    while (picked.length < 3 && pool.length) {
+    const availVariants = VARIANTS.filter((v) => canUnlockVariant(player, v));
+    const variantPicked = [];
+    const variantSlots = Math.min(availVariants.length, 2);
+    while (variantPicked.length < variantSlots && availVariants.length) {
+      const i = Math.floor(Math.random() * availVariants.length);
+      variantPicked.push(availVariants.splice(i, 1)[0]);
+    }
+    const upgradeSlots = 3 - variantPicked.length;
+    while (picked.length < upgradeSlots && pool.length) {
       const i = Math.floor(Math.random() * pool.length);
       picked.push(pool.splice(i, 1)[0]);
     }
-    return picked;
+    const all = picked.concat(variantPicked.map((v) => ({
+      id: v.id,
+      name: v.name + '（变种）',
+      desc: v.desc,
+      max: 1,
+      isVariant: true,
+      variantId: v.id,
+      tags: v.tags,
+      apply() {},
+    })));
+    for (let i = all.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = all[i];
+      all[i] = all[j];
+      all[j] = tmp;
+    }
+    return all;
   }
 
   function showLevelUp() {
@@ -1783,7 +1996,7 @@
     choices.forEach((u, idx) => {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'card';
+      card.className = u.isVariant ? 'card variant' : 'card';
 
       const key = document.createElement('span');
       key.className = 'card-key';
@@ -1796,7 +2009,7 @@
       desc.textContent = u.desc;
       const lv = document.createElement('span');
       lv.className = 'card-level';
-      lv.textContent = '强化 ' + ((upgradeLevels[u.id] || 0) + 1) + ' / ' + u.max;
+      lv.textContent = u.isVariant ? '变种 · 可激活' : '强化 ' + ((upgradeLevels[u.id] || 0) + 1) + ' / ' + u.max;
 
       card.appendChild(key);
       card.appendChild(name);
@@ -1814,8 +2027,13 @@
     if (state !== STATE.LEVELUP) return;
     const u = currentChoices[idx];
     if (!u) return;
-    u.apply(player.stats, player);
-    upgradeLevels[u.id] = (upgradeLevels[u.id] || 0) + 1;
+    if (u.isVariant) {
+      activateVariant(player, u.variantId);
+    } else {
+      u.apply(player.stats, player);
+      upgradeLevels[u.id] = (upgradeLevels[u.id] || 0) + 1;
+      mergeTags(player.stats.tags, u.tags);
+    }
     pendingLevelUps = Math.max(0, pendingLevelUps - 1);
     sfx('click');
     if (pendingLevelUps > 0) {
@@ -2086,11 +2304,37 @@
   }
 
   function drawHazards() {
-    // fire zones
-    for (let i = 0; i < fireZones.length; i++) {
-      const z = fireZones[i];
+    for (let i = 0; i < hazards.length; i++) {
+      const z = hazards[i];
       ctx.save();
       ctx.translate(z.x, z.y);
+      if (z.type === 'freeze') {
+        const k = Math.min(1, z.t / z.windup);
+        if (!z.done) {
+          ctx.strokeStyle = 'rgba(140, 230, 255, 0.85)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.r, 0, TAU);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(120, 210, 255, 0.18)';
+          ctx.beginPath();
+          ctx.arc(0, 0, z.r * k, 0, TAU);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(200, 245, 255, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.r * k, 0, TAU);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = 'rgba(200, 245, 255, ' + Math.max(0, 1 - (z.t - z.windup) / 0.35).toFixed(2) + ')';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.r, 0, TAU);
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
       if (z.t < z.windup) {
         const k = z.t / z.windup;
         ctx.strokeStyle = 'rgba(255, 120, 40, ' + (0.4 + 0.5 * k).toFixed(2) + ')';
@@ -2105,7 +2349,7 @@
         ctx.restore();
         continue;
       }
-      const rem = Math.max(0, z.life / 4.2);
+      const rem = Math.max(0, z.life / (z.duration || 4.2));
       const flick = 0.85 + Math.sin(time * 16 + z.seed) * 0.1;
       ctx.globalAlpha = Math.min(1, rem * 2);
       ctx.globalCompositeOperation = 'lighter';
@@ -2123,36 +2367,6 @@
       ctx.beginPath();
       ctx.arc(0, 0, z.r, 0, TAU);
       ctx.stroke();
-      ctx.restore();
-    }
-    // freeze marks
-    for (let i = 0; i < freezeMarks.length; i++) {
-      const m = freezeMarks[i];
-      ctx.save();
-      ctx.translate(m.x, m.y);
-      const k = Math.min(1, m.t / m.windup);
-      if (!m.done) {
-        ctx.strokeStyle = 'rgba(140, 230, 255, 0.85)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, m.r, 0, TAU);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(120, 210, 255, 0.18)';
-        ctx.beginPath();
-        ctx.arc(0, 0, m.r * k, 0, TAU);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(200, 245, 255, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, m.r * k, 0, TAU);
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = 'rgba(200, 245, 255, ' + Math.max(0, 1 - (m.t - m.windup) / 0.35).toFixed(2) + ')';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(0, 0, m.r, 0, TAU);
-        ctx.stroke();
-      }
       ctx.restore();
     }
   }
