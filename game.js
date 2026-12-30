@@ -58,6 +58,13 @@
     ['rgba(255,50,80,0.10)', 'rgba(120,20,60,0.10)'],
     ['rgba(40,255,150,0.09)', 'rgba(40,120,255,0.09)'],
   ];
+  const DROP_TYPES = {
+    shield: { color: '#5fdcff', glow: 'rgba(80,200,255,0.28)' },
+    turret: { color: '#ffb347', glow: 'rgba(255,170,60,0.28)' },
+    heal: { color: '#7dffa8', glow: 'rgba(110,255,160,0.26)' },
+    magnet: { color: '#c49bff', glow: 'rgba(180,130,255,0.26)' },
+    bomb: { color: '#ffd447', glow: 'rgba(255,210,70,0.3)' },
+  };
 
   const STATE = { MENU: 0, PLAYING: 1, LEVELUP: 2, PAUSED: 3, GAMEOVER: 4 };
 
@@ -112,6 +119,8 @@
   let novas = [];
   let effects = [];
   let shouts = [];
+  let drops = [];
+  let turrets = [];
   let activeBoss = null;
 
   let nextId = 1;
@@ -123,6 +132,7 @@
   let bossSpawned = false;
   let giantTimer = 0;
   let orbTimer = 0;
+  let bossDropTimer = 8;
   let upgradeLevels = {};
   let pendingLevelUps = 0;
   let currentChoices = [];
@@ -229,7 +239,7 @@
       o.stop(t + dur + 0.03);
     }
 
-    const gaps = { shoot: 55, hit: 45, kill: 40, zap: 90, nova: 70, hurt: 220, levelup: 200, boss: 500, elite: 300, horn: 400, streak: 150, click: 40, gameover: 500, shout: 250, cheer: 700 };
+    const gaps = { shoot: 55, hit: 45, kill: 40, zap: 90, nova: 70, hurt: 220, levelup: 200, boss: 500, elite: 300, horn: 400, streak: 150, click: 40, gameover: 500, shout: 250, cheer: 700, shield: 200, turret: 150, heal: 200, warp: 180, bomb: 350 };
 
     function play(name) {
       if (muted) return;
@@ -296,6 +306,26 @@
           voice(430, 590, 0.6, 0.09, 0.07);
           voice(300, 420, 0.75, 0.1, 0.14);
           voice(520, 680, 0.45, 0.07, 0.2);
+          break;
+        case 'shield':
+          osc('triangle', 520, 1040, 0.26, 0.16, 0);
+          osc('sine', 780, 1560, 0.3, 0.1, 0.05);
+          break;
+        case 'turret':
+          osc('square', 300, 520, 0.12, 0.13, 0);
+          noiseBurst(0.08, 0.12, 1600, 1.2, 0);
+          break;
+        case 'heal':
+          [523, 659, 784].forEach((f, i) => osc('triangle', f, f, 0.14, 0.13, i * 0.06));
+          break;
+        case 'warp':
+          osc('sine', 220, 920, 0.3, 0.14, 0);
+          noiseBurst(0.2, 0.1, 2600, 1.2, 0);
+          break;
+        case 'bomb':
+          noiseBurst(0.55, 0.36, 700, 0.8, 0);
+          osc('sine', 130, 30, 0.6, 0.3, 0);
+          osc('sawtooth', 160, 40, 0.4, 0.16, 0);
           break;
         default:
           break;
@@ -474,6 +504,7 @@
       lightningTimer: 0.8,
       invuln: 0,
       hurtFlash: 0,
+      shieldTime: 0,
       orbitAngle: 0,
       facing: { x: 1, y: 0 },
       stats: {
@@ -519,6 +550,8 @@
     novas = [];
     effects = [];
     shouts = [];
+    drops = [];
+    turrets = [];
     activeBoss = null;
     nextId = 1;
     spawnAcc = 0;
@@ -530,6 +563,7 @@
     bossSpawned = false;
     giantTimer = 10;
     orbTimer = 14;
+    bossDropTimer = 8;
     upgradeLevels = {};
     pendingLevelUps = 0;
     currentChoices = [];
@@ -702,6 +736,7 @@
       e.color2 = def.color2;
       e.r = 54 + Math.min(16, (stage - 1) * 2);
       e.xp = 70 + stage * 10;
+      e.dropsAt = [0.75, 0.5, 0.25];
       e.chargeTimer = 2.4;
       e.chargeState = 0;
       e.chargeWind = 0;
@@ -830,12 +865,33 @@
         }
       }
     }
+
+    // supply drops during boss fight
+    if (activeBoss && !activeBoss.dead) {
+      bossDropTimer -= dt;
+      if (bossDropTimer <= 0) {
+        bossDropTimer = 9;
+        spawnDropNearPlayer(pickBossDropKind());
+        announce('补给空投！');
+        sfx('elite');
+      }
+    } else {
+      bossDropTimer = 8;
+    }
   }
 
   // ==================== Combat ====================
   function hitPlayer(dmg) {
     const p = player;
     if (p.invuln > 0) return false;
+    if (p.shieldTime > 0) {
+      p.invuln = 0.35;
+      shake = Math.max(shake, 6);
+      flashScreen(120, 220, 255, 0.18);
+      addText(p.x, p.y - 28, '护盾!', false);
+      sfx('shield');
+      return false;
+    }
     p.hp -= dmg;
     p.invuln = 0.55;
     p.hurtFlash = 0.3;
@@ -853,6 +909,12 @@
     if (e.dead) return;
     e.hp -= dmg;
     e.flash = 0.08;
+    if (e.boss && e.dropsAt && e.dropsAt.length && e.hp > 0 && e.hp / e.maxHp <= e.dropsAt[0]) {
+      e.dropsAt.shift();
+      spawnDropNearPlayer(pickBossDropKind());
+      announce('BOSS 掉落补给！');
+      sfx('elite');
+    }
     if (knock) {
       const d = Math.hypot(nx, ny) || 1;
       const k = e.boss ? knock * 0.1 : e.elite || e.type === 'giant' ? knock * 0.25 : knock;
@@ -935,6 +997,19 @@
     burst(e.x, e.y, e.color, e.boss ? 70 : e.elite ? 34 : Math.min(14, 6 + Math.floor(e.r * 0.25)), e.r);
     dropGems(e);
 
+    // supply drops
+    if (e.boss) {
+      spawnDropNearPlayer(pickBossDropKind());
+      spawnDropNearPlayer(pickBossDropKind());
+    } else if (e.elite) {
+      if (Math.random() < 0.5) spawnDrop(e.x, e.y, pickBossDropKind());
+      else if (Math.random() < 0.4) spawnDrop(e.x, e.y, pickDropKind());
+    } else if (e.type === 'giant') {
+      if (Math.random() < 0.45) spawnDrop(e.x, e.y, pickBossDropKind());
+    } else if (Math.random() < 0.028) {
+      spawnDrop(e.x, e.y, pickDropKind());
+    }
+
     if (!e.boss && st.explode > 0 && Math.random() < 0.14 * st.explode) {
       addNova(e.x, e.y, 70 + 18 * st.explode, st.damage * (0.5 + 0.3 * st.explode), '#ffd166');
       sfx('nova');
@@ -981,6 +1056,7 @@
     const st = p.stats;
     if (p.invuln > 0) p.invuln -= dt;
     if (p.hurtFlash > 0) p.hurtFlash -= dt;
+    if (p.shieldTime > 0) p.shieldTime -= dt;
     if (st.regen > 0) p.hp = Math.min(st.maxHp, p.hp + st.regen * dt);
 
     const mv = readMove();
@@ -1241,6 +1317,188 @@
     }
   }
 
+  // ==================== Supply drops & turrets ====================
+  function pickDropKind() {
+    const r = Math.random();
+    if (r < 0.25) return 'shield';
+    if (r < 0.5) return 'heal';
+    if (r < 0.7) return 'turret';
+    if (r < 0.85) return 'magnet';
+    return 'bomb';
+  }
+
+  function pickBossDropKind() {
+    const r = Math.random();
+    if (r < 0.3) return 'turret';
+    if (r < 0.6) return 'shield';
+    if (r < 0.85) return 'bomb';
+    if (r < 0.95) return 'heal';
+    return 'magnet';
+  }
+
+  function spawnDrop(x, y, kind) {
+    if (drops.length >= 30) drops.shift();
+    drops.push({
+      kind,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      r: 15,
+      age: 0,
+      seed: Math.random() * 6,
+      life: 24,
+      pulling: false,
+    });
+  }
+
+  function spawnDropNearPlayer(kind) {
+    const a = Math.random() * TAU;
+    const dist = 110 + Math.random() * 60;
+    const x = clamp(player.x + Math.cos(a) * dist, -WORLD + 60, WORLD - 60);
+    const y = clamp(player.y + Math.sin(a) * dist, -WORLD + 60, WORLD - 60);
+    spawnDrop(x, y, kind);
+    burst(x, y, DROP_TYPES[kind].color, 10, 10);
+  }
+
+  function spawnTurret(x, y) {
+    if (turrets.length >= 3) turrets.shift();
+    turrets.push({ x, y, life: 14, maxLife: 14, fireTimer: 0.15, angle: -Math.PI / 2, seed: Math.random() * 6 });
+  }
+
+  function explodeBomb() {
+    const p = player;
+    const R = 780;
+    const baseDmg = 220 + p.stats.damage * 5;
+    const list = enemies.slice();
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (e.dead) continue;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      if (dx * dx + dy * dy > R * R) continue;
+      let dmg = baseDmg;
+      if (e.boss) dmg += e.maxHp * 0.08;
+      hitEnemy(e, dmg, dx, dy, true, 260);
+    }
+    addNova(p.x, p.y, 320, 0, '#ffd447');
+    addNova(p.x, p.y, 520, 0, '#ff8c3a');
+    addNova(p.x, p.y, 760, 0, '#ffffff');
+    shake = 34;
+    flashScreen(255, 230, 150, 0.55);
+    hitstop = Math.max(hitstop, 0.06);
+    addShout(p.x, p.y - 54, '天降轰炸！');
+    sfx('bomb');
+  }
+
+  function applyDrop(kind, x, y) {
+    const p = player;
+    if (kind === 'shield') {
+      p.shieldTime = 10;
+      addShout(p.x, p.y - 50, '护盾开启！');
+      flashScreen(90, 220, 255, 0.2);
+      sfx('shield');
+    } else if (kind === 'turret') {
+      spawnTurret(x, y);
+      addShout(p.x, p.y - 50, '炮台就位！');
+      flashScreen(255, 170, 60, 0.18);
+      sfx('turret');
+    } else if (kind === 'heal') {
+      const heal = Math.ceil(p.stats.maxHp * 0.35);
+      p.hp = Math.min(p.stats.maxHp, p.hp + heal);
+      addText(p.x, p.y - 30, '+' + heal, true);
+      addShout(p.x, p.y - 54, '生命恢复！');
+      flashScreen(120, 255, 150, 0.18);
+      sfx('heal');
+    } else if (kind === 'magnet') {
+      for (let i = 0; i < gems.length; i++) gems[i].pulling = true;
+      addShout(p.x, p.y - 50, '磁力全收！');
+      flashScreen(200, 130, 255, 0.18);
+      sfx('warp');
+    } else if (kind === 'bomb') {
+      explodeBomb();
+    }
+    updateHud();
+  }
+
+  function updateDrops(dt) {
+    const p = player;
+    const pullR = Math.max(140, p.stats.pickupRadius * 1.15);
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i];
+      d.age += dt;
+      d.life -= dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      const dk = Math.exp(-4 * dt);
+      d.vx *= dk;
+      d.vy *= dk;
+      const dx = p.x - d.x;
+      const dy = p.y - d.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist < pullR || d.pulling) {
+        d.pulling = true;
+        const pull = 420 + Math.min(600, d.age * 500);
+        d.x += (dx / dist) * pull * dt;
+        d.y += (dy / dist) * pull * dt;
+      }
+      if (dist < p.r + d.r) {
+        drops.splice(i, 1);
+        applyDrop(d.kind, d.x, d.y);
+        continue;
+      }
+      if (d.life <= 0) drops.splice(i, 1);
+    }
+  }
+
+  function updateTurrets(dt) {
+    for (let i = turrets.length - 1; i >= 0; i--) {
+      const t = turrets[i];
+      t.life -= dt;
+      if (t.life <= 0) {
+        burst(t.x, t.y, '#ffb347', 12, 12);
+        turrets.splice(i, 1);
+        continue;
+      }
+      let best = null;
+      let bestD = 560 * 560;
+      for (let j = 0; j < enemies.length; j++) {
+        const e = enemies[j];
+        if (e.dead) continue;
+        const dx = e.x - t.x;
+        const dy = e.y - t.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD) {
+          bestD = d2;
+          best = e;
+        }
+      }
+      if (!best) continue;
+      const aim = Math.atan2(best.y - t.y, best.x - t.x);
+      t.angle = aim;
+      t.fireTimer -= dt;
+      if (t.fireTimer <= 0) {
+        t.fireTimer = 0.17;
+        const dmg = 16 + player.stats.damage * 0.9;
+        bullets.push({
+          x: t.x + Math.cos(aim) * 20,
+          y: t.y + Math.sin(aim) * 20,
+          vx: Math.cos(aim) * 720,
+          vy: Math.sin(aim) * 720,
+          r: 7,
+          dmg,
+          crit: false,
+          turret: true,
+          pierce: 1,
+          life: 1.1,
+          angle: aim,
+          hit: new Set(),
+        });
+        sfx('shoot');
+      }
+    }
+  }
+
   function updateGems(dt) {
     const p = player;
     const pr = p.stats.pickupRadius;
@@ -1274,15 +1532,17 @@
       n.age += dt;
       const k = Math.min(1, n.age / n.dur);
       n.r = n.maxR * (1 - Math.pow(1 - k, 3));
-      for (let j = 0; j < enemies.length; j++) {
-        const e = enemies[j];
-        if (e.dead || n.hit.has(e.id)) continue;
-        const dx = e.x - n.x;
-        const dy = e.y - n.y;
-        const rr = n.r + e.r;
-        if (dx * dx + dy * dy <= rr * rr) {
-          n.hit.add(e.id);
-          hitEnemy(e, n.dmg, dx, dy, false, 140);
+      if (n.dmg > 0) {
+        for (let j = 0; j < enemies.length; j++) {
+          const e = enemies[j];
+          if (e.dead || n.hit.has(e.id)) continue;
+          const dx = e.x - n.x;
+          const dy = e.y - n.y;
+          const rr = n.r + e.r;
+          if (dx * dx + dy * dy <= rr * rr) {
+            n.hit.add(e.id);
+            hitEnemy(e, n.dmg, dx, dy, false, 140);
+          }
         }
       }
       if (n.age >= n.dur) novas.splice(i, 1);
@@ -1413,10 +1673,12 @@
     updateFiring(dt);
     updateOrbit(dt);
     updateLightning(dt);
+    updateTurrets(dt);
     updateSpawns(dt);
     updateEnemies(dt);
     updateBullets(dt);
     updateGems(dt);
+    updateDrops(dt);
     updateNovas(dt);
     updateParticles(dt);
     updateTexts(dt);
@@ -1658,6 +1920,116 @@
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawDrops() {
+    if (!drops.length) return;
+    for (let i = 0; i < drops.length; i++) {
+      const d = drops[i];
+      const info = DROP_TYPES[d.kind];
+      const pulse = 1 + Math.sin(time * 6 + d.seed) * 0.08;
+      let alpha = 1;
+      if (d.life < 4) alpha = 0.35 + 0.65 * Math.abs(Math.sin(time * 12 + d.seed));
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.globalAlpha = alpha;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = info.glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34 * pulse, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#081020';
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = info.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16 * pulse, 0, TAU);
+      ctx.stroke();
+      if (d.kind === 'shield') {
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -9);
+        ctx.lineTo(8, -5);
+        ctx.lineTo(8, 2);
+        ctx.quadraticCurveTo(8, 8, 0, 11);
+        ctx.quadraticCurveTo(-8, 8, -8, 2);
+        ctx.lineTo(-8, -5);
+        ctx.closePath();
+        ctx.fill();
+      } else if (d.kind === 'turret') {
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        ctx.arc(0, 4, 5, 0, TAU);
+        ctx.fill();
+        ctx.fillRect(-2.5, -10, 5, 13);
+      } else if (d.kind === 'heal') {
+        ctx.fillStyle = info.color;
+        ctx.fillRect(-3, -9, 6, 18);
+        ctx.fillRect(-9, -3, 18, 6);
+      } else if (d.kind === 'magnet') {
+        ctx.strokeStyle = info.color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-6, -7);
+        ctx.lineTo(-6, 2);
+        ctx.arc(0, 2, 6, Math.PI, 0, true);
+        ctx.lineTo(6, -7);
+        ctx.stroke();
+      } else if (d.kind === 'bomb') {
+        ctx.fillStyle = info.color;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * TAU;
+          const rr = k % 2 === 0 ? 10 : 4.5;
+          const px = Math.cos(a) * rr;
+          const py = Math.sin(a) * rr;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTurrets() {
+    for (let i = 0; i < turrets.length; i++) {
+      const t = turrets[i];
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(255, 170, 60, 0.22)';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 30, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save();
+      ctx.translate(t.x, t.y);
+      ctx.fillStyle = '#5a3a10';
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#ffb347';
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, TAU);
+      ctx.fill();
+      ctx.rotate(t.angle);
+      ctx.fillStyle = '#ffe2a8';
+      ctx.fillRect(4, -4, 22, 8);
+      ctx.fillStyle = '#5a3a10';
+      ctx.fillRect(20, -5, 7, 10);
+      ctx.rotate(-t.angle);
+      const k = Math.max(0, t.life / t.maxLife);
+      ctx.strokeStyle = 'rgba(255, 210, 120, 0.9)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + TAU * k);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function polygonPath(sides, radius, rotation) {
@@ -1924,7 +2296,7 @@
       ctx.translate(b.x, b.y);
       ctx.rotate(b.angle);
       const r = b.r;
-      ctx.fillStyle = b.crit ? '#ffe066' : '#aef3ff';
+      ctx.fillStyle = b.crit ? '#ffe066' : b.turret ? '#ffb347' : '#aef3ff';
       ctx.beginPath();
       ctx.moveTo(r * 2.1, 0);
       ctx.quadraticCurveTo(0, r * 1.1, -r * 1.2, 0);
@@ -1986,6 +2358,29 @@
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.restore();
+
+    if (p.shieldTime > 0) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      const sr = (p.r + 16) * (1 + Math.sin(time * 8) * 0.05);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = 'rgba(60, 180, 255, 0.12)';
+      ctx.beginPath();
+      ctx.arc(0, 0, sr, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(160, 240, 255, 0.4)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(0, 0, sr, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(90, 220, 255, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, sr, 0, TAU);
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.restore();
+    }
 
     if (p.hurtFlash > 0) {
       ctx.save();
@@ -2134,9 +2529,11 @@
     if (player) {
       drawBounds();
       drawGems();
+      drawDrops();
       drawEnemies();
       drawNovas();
       drawOrbitBlades();
+      drawTurrets();
       drawBullets();
       drawPlayer();
       drawEffects();
