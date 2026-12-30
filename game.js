@@ -381,7 +381,7 @@
     }
   }
 
-  function addText(x, y, str, crit) {
+  function addText(x, y, str, crit, color) {
     if (texts.length > 70) texts.shift();
     texts.push({
       x: x + (Math.random() - 0.5) * 14,
@@ -390,6 +390,7 @@
       life: 0.65,
       maxLife: 0.65,
       crit: !!crit,
+      color: color || '',
       vy: crit ? -72 : -56,
       vx: (Math.random() - 0.5) * 30,
     });
@@ -881,14 +882,14 @@
   }
 
   // ==================== Combat ====================
-  function hitPlayer(dmg) {
+  function hitPlayer(dmg, sx, sy) {
     const p = player;
     if (p.invuln > 0) return false;
     if (p.shieldTime > 0) {
       p.invuln = 0.35;
       shake = Math.max(shake, 6);
       flashScreen(120, 220, 255, 0.18);
-      addText(p.x, p.y - 28, '护盾!', false);
+      addText(p.x, p.y - 28, '护盾!', false, '#7fe6ff');
       sfx('shield');
       return false;
     }
@@ -897,6 +898,14 @@
     p.hurtFlash = 0.3;
     shake = Math.max(shake, 12);
     flashScreen(255, 60, 80, 0.35);
+    addText(p.x, p.y - 36, '-' + Math.round(dmg), false, '#ff5d6e');
+    if (typeof sx === 'number' && typeof sy === 'number') {
+      const kdx = p.x - sx;
+      const kdy = p.y - sy;
+      const kd = Math.hypot(kdx, kdy) || 1;
+      p.x = clamp(p.x + (kdx / kd) * 22, -WORLD + 10, WORLD - 10);
+      p.y = clamp(p.y + (kdy / kd) * 22, -WORLD + 10, WORLD - 10);
+    }
     sfx('hurt');
     if (p.hp <= 0) {
       p.hp = 0;
@@ -1247,7 +1256,7 @@
       }
 
       if (d < e.r + p.r && e.touchCd <= 0) {
-        if (hitPlayer(e.dmg)) {
+        if (hitPlayer(e.dmg, e.x, e.y)) {
           e.touchCd = 0.65;
           if (e.type === 'orb') {
             const sp = Math.max(e.speed, Math.hypot(e.vx, e.vy));
@@ -2312,6 +2321,28 @@
     }
   }
 
+  function drawPlayerHpBar() {
+    const p = player;
+    const w = 46;
+    const h = 6;
+    const x = p.x - w / 2;
+    const y = p.y - p.r - 20;
+    const ratio = Math.max(0, Math.min(1, p.hp / p.stats.maxHp));
+    ctx.save();
+    ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = p.hurtFlash > 0 ? '#ffffff' : ratio > 0.5 ? '#5dff9d' : ratio > 0.25 ? '#ffd447' : '#ff5d6e';
+    ctx.fillRect(x, y, w * ratio, h);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 1, y - 1, w + 2, h + 2);
+    if (p.shieldTime > 0) {
+      ctx.fillStyle = 'rgba(95, 220, 255, 0.9)';
+      ctx.fillRect(x, y - 7, w * Math.min(1, p.shieldTime / 10), 3);
+    }
+    ctx.restore();
+  }
+
   function drawPlayer() {
     const p = player;
     const blink = p.invuln > 0 && Math.floor(p.invuln * 20) % 2 === 0;
@@ -2391,6 +2422,8 @@
       ctx.stroke();
       ctx.restore();
     }
+
+    drawPlayerHpBar();
   }
 
   function strokePolyline(points) {
@@ -2448,7 +2481,7 @@
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(5,10,20,0.75)';
       ctx.strokeText(t.str, t.x, t.y);
-      ctx.fillStyle = t.crit ? '#ffe066' : '#ffffff';
+      ctx.fillStyle = t.color || (t.crit ? '#ffe066' : '#ffffff');
       ctx.fillText(t.str, t.x, t.y);
     }
     ctx.globalAlpha = 1;
