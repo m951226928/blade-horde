@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#05070f">
+  <meta name="description" content="刃舞狂潮：一款割草爽感幸存者小游戏，飞刃自动索敌，在无尽敌潮中升级进化、割草成神。">
+  <title>刃舞狂潮 · 割草幸存者</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="xp-wrap">
+          <span class="lv-badge" id="level-badge">Lv.1</span>
+          <div class="xp-track"><div class="xp-fill" id="xp-fill"></div></div>
+        </div>
+        <div class="hud-row">
+          <div class="hud-left">
+            <div class="hp-track">
+              <div class="hp-fill" id="hp-fill"></div>
+              <span class="hp-text" id="hp-text">100 / 100</span>
+            </div>
+            <div class="stat-chip">击杀 <b id="kill-count">0</b></div>
+            <div class="stat-chip">时间 <b id="timer">00:00</b></div>
+          </div>
+          <div class="hud-tools">
+            <button id="mute-btn" class="tool-btn" type="button">音效 开</button>
+            <button id="pause-btn" class="tool-btn" type="button">暂停</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="boss-bar" class="boss-bar hidden">
+        <div class="boss-head">
+          <span id="boss-name">深渊巨兽</span>
+          <span id="boss-hp-text"></span>
+        </div>
+        <div class="boss-track"><div id="boss-hp-fill" class="boss-fill"></div></div>
+      </div>
+
+      <div id="combo" class="combo"></div>
+      <div id="announce" class="announce"></div>
+    </div>
+
+    <!-- 开始界面 -->
+    <div id="start-screen" class="overlay">
+      <div class="panel start-panel">
+        <h1>刃舞狂潮</h1>
+        <p class="subtitle">割草爽感 · 幸存者</p>
+        <p class="desc">移动躲避，飞刃自动索敌。<br>吸收经验、不断进化，在无尽敌潮中杀出一条血路。</p>
+        <p class="taunt">听说「大宝不行」？那就喊出来，用飞刃证明他们看走眼了！</p>
+        <div class="controls-hint">WASD / 方向键移动 · 手机拖动屏幕 · 空格暂停 / M 静音</div>
+        <button id="start-btn" class="btn primary" type="button">开始游戏</button>
+        <div class="best-line">最高纪录：<span id="best-score">0</span></div>
+      </div>
+    </div>
+
+    <!-- 升级选择 -->
+    <div id="levelup-screen" class="overlay hidden">
+      <div class="panel levelup-panel">
+        <div class="levelup-title">等级提升！<span id="levelup-level">Lv.2</span></div>
+        <p class="levelup-sub">选择一项强化（点击卡片或按 1 / 2 / 3）</p>
+        <div id="upgrade-cards" class="cards"></div>
+      </div>
+    </div>
+
+    <!-- 暂停 -->
+    <div id="pause-screen" class="overlay hidden">
+      <div class="panel">
+        <div class="pause-title">已暂停</div>
+        <p class="pause-sub">按 空格 或点击下方按钮继续</p>
+        <div class="actions">
+          <button id="resume-btn" class="btn primary" type="button">继续游戏</button>
+          <button id="restart-btn" class="btn ghost" type="button">重新开始</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 游戏结束 -->
+    <div id="gameover-screen" class="overlay hidden">
+      <div class="panel">
+        <div class="go-title">战斗结束</div>
+        <div id="go-new" class="go-new hidden">新纪录！</div>
+        <div class="go-grid">
+          <div class="go-item"><span>存活时间</span><b id="go-time">00:00</b></div>
+          <div class="go-item"><span>等级</span><b id="go-level">Lv.1</b></div>
+          <div class="go-item"><span>击杀</span><b id="go-kills">0</b></div>
+          <div class="go-item"><span>最高连杀</span><b id="go-combo">×0</b></div>
+        </div>
+        <div class="go-score">得分 <b id="go-score">0</b></div>
+        <div class="go-best">最高纪录 <span id="go-best">0</span></div>
+        <div class="go-taunt">大宝不行？不服就再来一局！</div>
+        <div class="actions">
+          <button id="go-restart-btn" class="btn primary" type="button">再来一局</button>
+          <button id="go-menu-btn" class="btn ghost" type="button">返回首页</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
