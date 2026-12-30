@@ -41,6 +41,8 @@
   const BEST_KEY = 'blade_horde_best';
   const MUTE_KEY = 'blade_horde_muted';
   const STAGE_WARMUP = 26;
+  const STAGE_CLEAR_TIME = 20;
+  const BOSS_INTERVAL = 5;
   const FREEZE_TIME = 1.6;
   const STAGE_NAMES = ['熔岩火山 · 火焰世界', '极寒冰原 · 冰霜世界', '血月深渊 · 恶魔世界'];
   const BOSS_LIST = [
@@ -56,7 +58,7 @@
   const DIFFICULTIES = {
     easy: { name: '轻松', dmgMul: 0.8, hpMul: 0.9 },
     normal: { name: '标准', dmgMul: 1.15, hpMul: 1.0 },
-    hard: { name: '困难', dmgMul: 1.5, hpMul: 1.15 },
+    hard: { name: '困难', dmgMul: 1.85, hpMul: 1.32 },
   };
   const DROP_TYPES = {
     shield: { color: '#5fdcff', glow: 'rgba(80,200,255,0.28)' },
@@ -624,8 +626,24 @@
     elite: { r: 31, hp: 420, speed: 78, dmg: 24, xp: 16, color: '#ffd447', color2: '#b07a00', shape: 'diamond', elite: true },
     giant: { r: 40, hp: 520, speed: 44, dmg: 26, xp: 14, color: '#7dffb0', color2: '#0e7a4d', shape: 'giant' },
     orb: { r: 16, hp: 55, speed: 150, dmg: 14, xp: 3, color: '#ff2d3d', color2: '#7a0010', shape: 'orb' },
-    boss: { r: 56, hp: 1150, speed: 62, dmg: 34, xp: 70, color: '#ff4d6d', color2: '#8a0f2a', shape: 'boss', boss: true },
+    boss: { r: 56, hp: 1150, speed: 62, dmg: 46, xp: 70, color: '#ff4d6d', color2: '#8a0f2a', shape: 'boss', boss: true },
   };
+
+  function isBossStage(s) {
+    return s % BOSS_INTERVAL === 0;
+  }
+
+  function bossOrder(s) {
+    return Math.max(0, Math.floor(s / BOSS_INTERVAL) - 1);
+  }
+
+  function bossDefForStage(s) {
+    return BOSS_LIST[bossOrder(s) % BOSS_LIST.length];
+  }
+
+  function stageTimeFor(s) {
+    return isBossStage(s) ? STAGE_WARMUP : STAGE_CLEAR_TIME;
+  }
 
   function getHpScale() {
     return (1 + time * 0.018 + Math.pow(time / 45, 1.5) * 0.16) * (1 + (stage - 1) * 0.2);
@@ -713,7 +731,7 @@
     waveTimer = 14;
     eliteTimer = 20;
     stage = 1;
-    stageTimer = STAGE_WARMUP;
+    stageTimer = stageTimeFor(stage);
     bossSpawned = false;
     giantTimer = 10;
     orbTimer = 14;
@@ -859,7 +877,7 @@
     const hpScale = getHpScale();
     const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.normal;
     let baseHp = t.hp;
-    if (t.boss) baseHp = 1050 * Math.pow(1.55, Math.max(0, stage - 1));
+    if (t.boss) baseHp = 1600 * Math.pow(1.6, bossOrder(stage));
     const finalHp = baseHp * hpScale * diff.hpMul;
     const e = {
       id: nextId++,
@@ -888,12 +906,12 @@
       rotSpeed: (Math.random() - 0.5) * 2,
     };
     if (e.boss) {
-      const def = BOSS_LIST[(stage - 1) % BOSS_LIST.length];
+      const def = bossDefForStage(stage);
       e.bossName = def.name;
       e.color = def.color;
       e.color2 = def.color2;
-      e.r = 54 + Math.min(16, (stage - 1) * 2);
-      e.xp = 70 + stage * 10;
+      e.r = 58 + Math.min(18, bossOrder(stage) * 4);
+      e.xp = 80 + bossOrder(stage) * 40;
       e.dropsAt = [0.75, 0.5, 0.25];
       e.skill = def.skill;
       e.skillTimer = 4.5;
@@ -1009,19 +1027,23 @@
       }
     }
 
-    // stage progression: warmup, then the stage boss shows up
+    // stage progression: every BOSS_INTERVAL stages a boss shows up, other stages just clear
     if (!activeBoss || activeBoss.dead) {
       if (!bossSpawned) {
         stageTimer -= dt;
         if (stageTimer <= 0) {
-          bossSpawned = true;
-          const def = BOSS_LIST[(stage - 1) % BOSS_LIST.length];
-          const bp = randomSpawnPos();
-          spawnEnemy('boss', bp.x, bp.y, { force: true });
-          announce('第 ' + stage + ' 关 BOSS 降临 · ' + def.name);
-          sfx('boss');
-          shake = Math.max(shake, 14);
-          flashScreen(255, 70, 90, 0.25);
+          if (isBossStage(stage)) {
+            bossSpawned = true;
+            const def = bossDefForStage(stage);
+            const bp = randomSpawnPos();
+            spawnEnemy('boss', bp.x, bp.y, { force: true });
+            announce('第 ' + stage + ' 关 BOSS 降临 · ' + def.name);
+            sfx('boss');
+            shake = Math.max(shake, 14);
+            flashScreen(255, 70, 90, 0.25);
+          } else {
+            stageClear();
+          }
         }
       }
     }
@@ -1132,6 +1154,26 @@
     }
   }
 
+  function stageClear() {
+    const cleared = stage;
+    const heal = Math.ceil(player.stats.maxHp * 0.12);
+    player.hp = Math.min(player.stats.maxHp, player.hp + heal);
+    score += 60 * cleared;
+    addText(player.x, player.y - 34, '+' + heal, true);
+
+    stage++;
+    stageTimer = stageTimeFor(stage);
+    bossSpawned = false;
+    flashScreen(120, 220, 255, 0.16);
+    if (isBossStage(stage)) {
+      announce('第 ' + cleared + ' 关通过！第 ' + stage + ' 关 · 领主即将降临');
+      sfx('horn');
+    } else {
+      announce('第 ' + cleared + ' 关通过！进入第 ' + stage + ' 关');
+      sfx('streak');
+    }
+  }
+
   function bossKill(e) {
     activeBoss = null;
     hitstop = Math.max(hitstop, 0.12);
@@ -1148,7 +1190,7 @@
     addText(player.x, player.y - 34, '+' + heal, true);
 
     stage++;
-    stageTimer = STAGE_WARMUP;
+    stageTimer = stageTimeFor(stage);
     bossSpawned = false;
     announce('第 ' + cleared + ' 关通过！进入第 ' + stage + ' 关 · ' + stageTheme());
     sfx('cheer');
