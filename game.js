@@ -41,23 +41,23 @@
   const BEST_KEY = 'blade_horde_best';
   const MUTE_KEY = 'blade_horde_muted';
   const STAGE_WARMUP = 26;
-  const STAGE_NAMES = ['翠绿平原', '赤红荒原', '幽蓝冰原', '紫电裂谷', '暗影深渊', '虚空尽头'];
+  const FREEZE_TIME = 1.6;
+  const STAGE_NAMES = ['熔岩火山 · 火焰世界', '极寒冰原 · 冰霜世界', '血月深渊 · 恶魔世界'];
   const BOSS_LIST = [
-    { name: '深渊巨兽', color: '#ff4d6d', color2: '#8a0f2a' },
-    { name: '熔岩暴君', color: '#ff8c3a', color2: '#a63a00' },
-    { name: '冰霜领主', color: '#6fd8ff', color2: '#1d6fa8' },
-    { name: '雷霆巨像', color: '#c49bff', color2: '#5b2ba8' },
-    { name: '暗影魔龙', color: '#ff5fd2', color2: '#7a1460' },
-    { name: '虚空主宰', color: '#9dff6a', color2: '#2f7a14' },
+    { name: '熔岩领主', color: '#ff8c3a', color2: '#a63a00', skill: 'burn' },
+    { name: '冰霜领主', color: '#6fd8ff', color2: '#1d6fa8', skill: 'freeze' },
+    { name: '恶魔领主', color: '#c26bff', color2: '#4b1a8a', skill: 'summon' },
   ];
   const STAGE_THEMES = [
-    ['rgba(40,110,255,0.10)', 'rgba(120,60,255,0.09)'],
-    ['rgba(255,110,40,0.10)', 'rgba(255,60,80,0.08)'],
-    ['rgba(40,180,255,0.11)', 'rgba(90,120,255,0.08)'],
-    ['rgba(150,70,255,0.11)', 'rgba(255,80,200,0.08)'],
-    ['rgba(255,50,80,0.10)', 'rgba(120,20,60,0.10)'],
-    ['rgba(40,255,150,0.09)', 'rgba(40,120,255,0.09)'],
+    ['rgba(255,90,30,0.11)', 'rgba(255,50,60,0.09)'],
+    ['rgba(40,160,255,0.11)', 'rgba(110,190,255,0.08)'],
+    ['rgba(160,60,255,0.11)', 'rgba(255,60,150,0.08)'],
   ];
+  const DIFFICULTIES = {
+    easy: { name: '轻松', dmgMul: 0.8, hpMul: 0.9 },
+    normal: { name: '标准', dmgMul: 1.15, hpMul: 1.0 },
+    hard: { name: '困难', dmgMul: 1.5, hpMul: 1.15 },
+  };
   const DROP_TYPES = {
     shield: { color: '#5fdcff', glow: 'rgba(80,200,255,0.28)' },
     turret: { color: '#ffb347', glow: 'rgba(255,170,60,0.28)' },
@@ -133,6 +133,9 @@
   let giantTimer = 0;
   let orbTimer = 0;
   let bossDropTimer = 8;
+  let fireZones = [];
+  let freezeMarks = [];
+  let difficulty = 'normal';
   let upgradeLevels = {};
   let pendingLevelUps = 0;
   let currentChoices = [];
@@ -239,7 +242,7 @@
       o.stop(t + dur + 0.03);
     }
 
-    const gaps = { shoot: 55, hit: 45, kill: 40, zap: 90, nova: 70, hurt: 220, levelup: 200, boss: 500, elite: 300, horn: 400, streak: 150, click: 40, gameover: 500, shout: 250, cheer: 700, shield: 200, turret: 150, heal: 200, warp: 180, bomb: 350 };
+    const gaps = { shoot: 55, hit: 45, kill: 40, zap: 90, nova: 70, hurt: 220, levelup: 200, boss: 500, elite: 300, horn: 400, streak: 150, click: 40, gameover: 500, shout: 250, cheer: 700, shield: 200, turret: 150, heal: 200, warp: 180, bomb: 350, fire: 220, freeze: 300, summon: 300 };
 
     function play(name) {
       if (muted) return;
@@ -326,6 +329,20 @@
           noiseBurst(0.55, 0.36, 700, 0.8, 0);
           osc('sine', 130, 30, 0.6, 0.3, 0);
           osc('sawtooth', 160, 40, 0.4, 0.16, 0);
+          break;
+        case 'fire':
+          noiseBurst(0.4, 0.22, 900, 0.8, 0);
+          osc('sawtooth', 220, 70, 0.32, 0.12, 0);
+          break;
+        case 'freeze':
+          osc('sine', 1200, 400, 0.45, 0.14, 0);
+          osc('triangle', 900, 250, 0.5, 0.1, 0.05);
+          noiseBurst(0.25, 0.1, 5000, 2, 0);
+          break;
+        case 'summon':
+          osc('sawtooth', 140, 90, 0.5, 0.16, 0);
+          osc('sawtooth', 200, 120, 0.4, 0.1, 0.12);
+          noiseBurst(0.3, 0.14, 600, 0.8, 0);
           break;
         default:
           break;
@@ -466,6 +483,7 @@
     { id: 'giant', name: '巨型飞刃', desc: '飞刃体积 +22%，伤害 +10%', max: 4, apply(st) { st.projSize *= 1.22; st.damage *= 1.1; } },
     { id: 'xp', name: '经验增幅', desc: '经验获取 +30%', max: 4, apply(st) { st.xpGain += 0.3; } },
     { id: 'regen', name: '愈合', desc: '每秒回复 1 点生命', max: 4, apply(st) { st.regen += 1; } },
+    { id: 'frost', name: '寒霜领域', desc: '周身寒气使范围内敌人减速（每级 +16% 减速）', max: 5, apply(st) { st.frost += 1; } },
   ];
 
   // ==================== Enemy types ====================
@@ -506,6 +524,7 @@
       invuln: 0,
       hurtFlash: 0,
       shieldTime: 0,
+      freezeTime: 0,
       orbitAngle: 0,
       facing: { x: 1, y: 0 },
       stats: {
@@ -528,6 +547,7 @@
         critMult: 2.0,
         xpGain: 1,
         regen: 0,
+        frost: 0,
       },
     };
   }
@@ -565,6 +585,8 @@
     giantTimer = 10;
     orbTimer = 14;
     bossDropTimer = 8;
+    fireZones = [];
+    freezeMarks = [];
     upgradeLevels = {};
     pendingLevelUps = 0;
     currentChoices = [];
@@ -703,16 +725,18 @@
     if (!opts.force && enemies.length >= MAX_ENEMIES) return null;
     const t = ENEMY_TYPES[type];
     const hpScale = getHpScale();
+    const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.normal;
     let baseHp = t.hp;
     if (t.boss) baseHp = 1050 * Math.pow(1.55, Math.max(0, stage - 1));
+    const finalHp = baseHp * hpScale * diff.hpMul;
     const e = {
       id: nextId++,
       type,
       x,
       y,
       r: t.r,
-      hp: baseHp * hpScale,
-      maxHp: baseHp * hpScale,
+      hp: finalHp,
+      maxHp: finalHp,
       baseSpeed: t.speed,
       speed: t.speed,
       dmg: t.dmg,
@@ -738,6 +762,8 @@
       e.r = 54 + Math.min(16, (stage - 1) * 2);
       e.xp = 70 + stage * 10;
       e.dropsAt = [0.75, 0.5, 0.25];
+      e.skill = def.skill;
+      e.skillTimer = 4.5;
       e.chargeTimer = 2.4;
       e.chargeState = 0;
       e.chargeWind = 0;
@@ -893,6 +919,8 @@
       sfx('shield');
       return false;
     }
+    const diff = DIFFICULTIES[difficulty] || DIFFICULTIES.normal;
+    dmg = Math.max(1, Math.round(dmg * diff.dmgMul));
     p.hp -= dmg;
     p.invuln = 0.55;
     p.hurtFlash = 0.3;
@@ -1066,9 +1094,10 @@
     if (p.invuln > 0) p.invuln -= dt;
     if (p.hurtFlash > 0) p.hurtFlash -= dt;
     if (p.shieldTime > 0) p.shieldTime -= dt;
+    if (p.freezeTime > 0) p.freezeTime -= dt;
     if (st.regen > 0) p.hp = Math.min(st.maxHp, p.hp + st.regen * dt);
 
-    const mv = readMove();
+    const mv = p.freezeTime > 0 ? { x: 0, y: 0, nx: 0, ny: 0, len: 0 } : readMove();
     if (mv.len > 0.05) {
       p.x += mv.x * st.speed * dt;
       p.y += mv.y * st.speed * dt;
@@ -1237,22 +1266,29 @@
       const dy = p.y - e.y;
       const d = Math.hypot(dx, dy) || 1;
 
+      let slowMul = 1;
+      const stp = p.stats;
+      if (stp.frost > 0 && !e.boss) {
+        const fr = 150 + stp.frost * 30;
+        if (d < fr) slowMul = Math.max(0.35, 1 - 0.16 * stp.frost);
+      }
       let moved = false;
       if (e.type === 'orb') {
         moved = true;
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
+        e.x += e.vx * slowMul * dt;
+        e.y += e.vy * slowMul * dt;
         if (e.x < -WORLD + e.r) { e.x = -WORLD + e.r; e.vx = Math.abs(e.vx); }
         else if (e.x > WORLD - e.r) { e.x = WORLD - e.r; e.vx = -Math.abs(e.vx); }
         if (e.y < -WORLD + e.r) { e.y = -WORLD + e.r; e.vy = Math.abs(e.vy); }
         else if (e.y > WORLD - e.r) { e.y = WORLD - e.r; e.vy = -Math.abs(e.vy); }
       } else if (e.boss) {
         e.speed = e.baseSpeed * (e.hp / e.maxHp < 0.35 ? 1.35 : 1);
+        updateBossSkill(e, dt);
         moved = updateBossMove(e, dx, dy, d, dt);
       }
       if (!moved) {
-        e.x += (dx / d) * e.speed * dt;
-        e.y += (dy / d) * e.speed * dt;
+        e.x += (dx / d) * e.speed * slowMul * dt;
+        e.y += (dy / d) * e.speed * slowMul * dt;
       }
 
       if (d < e.r + p.r && e.touchCd <= 0) {
@@ -1323,6 +1359,123 @@
           }
         }
       }
+    }
+  }
+
+  // ==================== Boss skills & hazards ====================
+  function updateBossSkill(e, dt) {
+    if (!e.skill) return;
+    e.skillTimer -= dt;
+    if (e.skillTimer > 0) return;
+    if (e.skill === 'burn') {
+      e.skillTimer = Math.max(3.6, 5.4 - stage * 0.25);
+      castBurn(e);
+    } else if (e.skill === 'freeze') {
+      e.skillTimer = Math.max(4.5, 7.0 - stage * 0.3);
+      castFreeze(e);
+    } else if (e.skill === 'summon') {
+      e.skillTimer = Math.max(5.5, 8.5 - stage * 0.3);
+      castSummon(e);
+    }
+  }
+
+  function castBurn() {
+    const p = player;
+    addShout(p.x, p.y - 54, '熔岩喷发！');
+    sfx('fire');
+    flashScreen(255, 110, 40, 0.14);
+    const spots = [{ x: p.x, y: p.y }];
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * TAU;
+      const d = 110 + Math.random() * 140;
+      spots.push({
+        x: clamp(p.x + Math.cos(a) * d, -WORLD + 50, WORLD - 50),
+        y: clamp(p.y + Math.sin(a) * d, -WORLD + 50, WORLD - 50),
+      });
+    }
+    for (let i = 0; i < spots.length; i++) {
+      fireZones.push({
+        x: spots[i].x,
+        y: spots[i].y,
+        r: 72,
+        t: 0,
+        windup: 0.8,
+        life: 4.2,
+        tick: 0.3,
+        dmg: 7 + stage * 1.5,
+        seed: Math.random() * 6,
+      });
+    }
+  }
+
+  function castFreeze() {
+    const p = player;
+    freezeMarks.push({
+      x: p.x,
+      y: p.y,
+      r: 82,
+      t: 0,
+      windup: 0.85,
+      done: false,
+    });
+    addShout(p.x, p.y - 54, '冰霜冻结！');
+    sfx('freeze');
+  }
+
+  function castSummon(e) {
+    const n = Math.min(14, 6 + stage * 2);
+    for (let i = 0; i < n; i++) {
+      if (enemies.length >= MAX_ENEMIES) break;
+      const a = (i / n) * TAU + Math.random() * 0.4;
+      const d = 70 + Math.random() * 90;
+      const sx = clamp(e.x + Math.cos(a) * d, -WORLD + 40, WORLD - 40);
+      const sy = clamp(e.y + Math.sin(a) * d, -WORLD + 40, WORLD - 40);
+      const r = Math.random();
+      let type = 'slime';
+      if (r > 0.86) type = 'brute';
+      else if (r > 0.55) type = 'runner';
+      spawnEnemy(type, sx, sy);
+      burst(sx, sy, '#c26bff', 6, 8);
+    }
+    announce('恶魔领主召唤怪群！');
+    sfx('summon');
+    flashScreen(170, 70, 255, 0.18);
+    shake = Math.max(shake, 8);
+  }
+
+  function updateHazards(dt) {
+    const p = player;
+    for (let i = fireZones.length - 1; i >= 0; i--) {
+      const z = fireZones[i];
+      z.t += dt;
+      if (z.t < z.windup) continue;
+      z.life -= dt;
+      z.tick -= dt;
+      if (z.tick <= 0) {
+        z.tick = 0.55;
+        const dx = p.x - z.x;
+        const dy = p.y - z.y;
+        if (dx * dx + dy * dy < z.r * z.r) {
+          hitPlayer(z.dmg);
+        }
+      }
+      if (z.life <= 0) fireZones.splice(i, 1);
+    }
+    for (let i = freezeMarks.length - 1; i >= 0; i--) {
+      const m = freezeMarks[i];
+      m.t += dt;
+      if (!m.done && m.t >= m.windup) {
+        m.done = true;
+        const dx = p.x - m.x;
+        const dy = p.y - m.y;
+        if (dx * dx + dy * dy <= m.r * m.r) {
+          p.freezeTime = FREEZE_TIME;
+          addShout(p.x, p.y - 54, '冻结 ' + FREEZE_TIME.toFixed(1) + ' 秒！');
+          sfx('freeze');
+          flashScreen(140, 220, 255, 0.25);
+        }
+      }
+      if (m.t >= m.windup + 0.35) freezeMarks.splice(i, 1);
     }
   }
 
@@ -1688,6 +1841,7 @@
     updateBullets(dt);
     updateGems(dt);
     updateDrops(dt);
+    updateHazards(dt);
     updateNovas(dt);
     updateParticles(dt);
     updateTexts(dt);
@@ -1929,6 +2083,78 @@
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawHazards() {
+    // fire zones
+    for (let i = 0; i < fireZones.length; i++) {
+      const z = fireZones[i];
+      ctx.save();
+      ctx.translate(z.x, z.y);
+      if (z.t < z.windup) {
+        const k = z.t / z.windup;
+        ctx.strokeStyle = 'rgba(255, 120, 40, ' + (0.4 + 0.5 * k).toFixed(2) + ')';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, z.r, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 90, 30, 0.12)';
+        ctx.beginPath();
+        ctx.arc(0, 0, z.r * k, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      const rem = Math.max(0, z.life / 4.2);
+      const flick = 0.85 + Math.sin(time * 16 + z.seed) * 0.1;
+      ctx.globalAlpha = Math.min(1, rem * 2);
+      ctx.globalCompositeOperation = 'lighter';
+      const fg = ctx.createRadialGradient(0, 0, 0, 0, 0, z.r * flick);
+      fg.addColorStop(0, 'rgba(255, 200, 80, 0.55)');
+      fg.addColorStop(0.55, 'rgba(255, 90, 20, 0.35)');
+      fg.addColorStop(1, 'rgba(120, 10, 0, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(0, 0, z.r * flick, 0, TAU);
+      ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = 'rgba(255, 140, 50, 0.8)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, z.r, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // freeze marks
+    for (let i = 0; i < freezeMarks.length; i++) {
+      const m = freezeMarks[i];
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      const k = Math.min(1, m.t / m.windup);
+      if (!m.done) {
+        ctx.strokeStyle = 'rgba(140, 230, 255, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(120, 210, 255, 0.18)';
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r * k, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(200, 245, 255, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r * k, 0, TAU);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(200, 245, 255, ' + Math.max(0, 1 - (m.t - m.windup) / 0.35).toFixed(2) + ')';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, m.r, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   function drawDrops() {
@@ -2478,6 +2704,60 @@
       ctx.restore();
     }
 
+    if (p.stats.frost > 0) {
+      const fr = 150 + p.stats.frost * 30;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.strokeStyle = 'rgba(120, 220, 255, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, fr, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(100, 200, 255, 0.05)';
+      ctx.beginPath();
+      ctx.arc(0, 0, fr, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (p.freezeTime > 0) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(140, 220, 255, 0.35)';
+      ctx.strokeStyle = 'rgba(220, 250, 255, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -p.r - 14);
+      ctx.lineTo(p.r + 12, -6);
+      ctx.lineTo(p.r + 8, p.r + 8);
+      ctx.lineTo(-p.r - 8, p.r + 8);
+      ctx.lineTo(-p.r - 12, -6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-p.r * 0.5, -p.r);
+      ctx.lineTo(p.r * 0.3, p.r * 0.6);
+      ctx.moveTo(p.r * 0.6, -p.r * 0.6);
+      ctx.lineTo(-p.r * 0.3, p.r * 0.7);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 14px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(5, 10, 20, 0.8)';
+      ctx.strokeText('冻结 ' + p.freezeTime.toFixed(1) + 's', p.x, p.y - p.r - 30);
+      ctx.fillStyle = '#9fe8ff';
+      ctx.fillText('冻结 ' + p.freezeTime.toFixed(1) + 's', p.x, p.y - p.r - 30);
+      ctx.restore();
+    }
+
     if (p.hurtFlash > 0) {
       ctx.save();
       ctx.strokeStyle = 'rgba(255,70,90,' + Math.min(1, p.hurtFlash * 3).toFixed(2) + ')';
@@ -2626,6 +2906,7 @@
 
     if (player) {
       drawBounds();
+      drawHazards();
       drawGems();
       drawDrops();
       drawEnemies();
@@ -2685,6 +2966,25 @@
   }
 
   // ==================== Init ====================
+  const diffBtns = Array.from(document.querySelectorAll('.diff-btn'));
+  function syncDiffUI() {
+    for (let i = 0; i < diffBtns.length; i++) {
+      diffBtns[i].classList.toggle('active', diffBtns[i].dataset.diff === difficulty);
+    }
+  }
+  diffBtns.forEach((b) => {
+    b.addEventListener('click', () => {
+      difficulty = b.dataset.diff;
+      try { localStorage.setItem('blade_horde_diff', difficulty); } catch (err) {}
+      syncDiffUI();
+      sfx('click');
+    });
+  });
+  try {
+    const savedDiff = localStorage.getItem('blade_horde_diff');
+    if (savedDiff && DIFFICULTIES[savedDiff]) difficulty = savedDiff;
+  } catch (err) {}
+  syncDiffUI();
   muteBtn.textContent = Sound.isMuted() ? '音效 关' : '音效 开';
   resetWorld();
   bestScoreEl.textContent = String(getBest());

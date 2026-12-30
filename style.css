@@ -115,6 +115,51 @@ canvas {
   text-shadow: 0 0 14px rgba(255, 190, 60, 0.35);
 }
 
+.diff-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.diff-label {
+  font-size: 12.5px;
+  color: #8fa5cc;
+  letter-spacing: 1px;
+}
+
+.diff-btns {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  background: rgba(14, 24, 48, 0.75);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.diff-btn {
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #9fb4d8;
+  background: transparent;
+  border: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.diff-btn:hover { color: #eaf2ff; }
+
+.diff-btn.active {
+  color: #04131f;
+  background: linear-gradient(135deg, #8ff2ff, #35b5ff);
+  box-shadow: 0 0 14px rgba(60, 180, 255, 0.45);
+}
+
 .controls-hint {
   display: inline-block;
   margin-bottom: 24px;
